@@ -1,0 +1,4380 @@
+--0.04
+
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+-- Создаем окно (как в оригинальном скрипте)
+local Window = Rayfield:CreateWindow({
+    Name = "KutuBimba: YBA - V0.04, Spring Update",
+    LoadingTitle = "KutuBimba HUB Loading...",
+    LoadingSubtitle = "by KutuBimba",
+    ConfigurationSaving = {
+        Enabled = true,
+        FolderName = "KutuBimba",
+        FileName = "YBA_Config"
+    },
+    Discord = {
+        Enabled = true,
+        Invite = "f2KhGNv6PU",
+        RememberJoins = true
+    },
+    KeySystem = false,
+    KeySettings = {
+        Title = "KutuBimba HUB",
+        Subtitle = "Key System",
+        Note = "Join the discord server (discord.gg/f2KhGNv6PU)",
+        FileName = "KutuBimba_Key",
+        SaveKey = true,
+        GrabKeyFromSite = false,
+        Key = {"keyless"}
+    }
+})
+
+-- сервисысысы (services)
+local Players = game:GetService("Players")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local TweenService = game:GetService("TweenService")
+local player = Players.LocalPlayer
+
+-- Discord Tab
+local DiscordTab = Window:CreateTab("Discord", 4483362458)
+
+DiscordTab:CreateLabel("KutuBimba Community")
+DiscordTab:CreateParagraph({
+    Title = "Thank you for using the KutuBimba script.",
+    Content = "Of course, this script is not the best, but it is very good.\nThe KutuBimba script has one of the fastest autofarms and our script has very good visuals.\nWe are also the best script for lucky arrow farm.\nIf you want full access to the script, go to our discord, the button will be below."
+})
+DiscordTab:CreateButton({
+    Name = "JOIN DISCORD SERVER",
+    Callback = function()
+        setclipboard("https://discord.gg/f2KhGNv6PU")
+        Rayfield:Notify({
+            Title = "Discord Copied",
+            Content = "The Discord invite link has been copied to your clipboard!",
+            Duration = 3,
+            Image = 4483362458,
+            Actions = {}
+        })
+    end,
+})
+DiscordTab:CreateParagraph({
+    Title = "Extra Info",
+    Content = "• Early access to new features\n• Exclusive scripts\n• Active community & support\n• Giveaways and events"
+})
+
+-- Main Tab
+local MainTab = Window:CreateTab("Main", 4483362458)
+
+local antiVampEnabled = false
+local antiVampLoop
+
+-- НОВАЯ ЛОГИКА AntiVampBurn
+local function startAntiVampBurn()
+    -- Ждем загрузки игры
+    repeat 
+        task.wait() 
+    until game:IsLoaded()
+    
+    local plr = game:GetService("Players").LocalPlayer
+    
+    while antiVampEnabled do
+        pcall(function()
+            if plr and plr:FindFirstChild("PlayerStats") then
+                -- Устанавливаем расу на Human каждую секунду
+                plr.PlayerStats.Race.Value = "Human"
+            end
+        end)
+        task.wait(1) -- Проверяем каждую секунду
+    end
+end
+
+MainTab:CreateToggle({
+    Name = "AntiVampBurn",
+    CurrentValue = false,
+    Flag = "AntiVampBurnToggle",
+    Callback = function(Value)
+        antiVampEnabled = Value
+        if antiVampEnabled then
+            antiVampLoop = task.spawn(startAntiVampBurn)
+            Rayfield:Notify({
+                Title = "AntiVampBurn",
+                Content = "ENABLED - this is not patched one",
+                Duration = 3,
+                Image = 4483362458,
+                Actions = {}
+            })
+        else
+            if antiVampLoop then
+                task.cancel(antiVampLoop)
+                antiVampLoop = nil
+            end
+            Rayfield:Notify({
+                Title = "AntiVampBurn",
+                Content = "DISABLED",
+                Duration = 2,
+                Image = 4483362458,
+                Actions = {}
+            })
+        end
+    end,
+})
+
+-- ==================== OPTIMIZED AUTOFARM (Low FPS Fix) ====================
+local AutoFarmTab = Window:CreateTab("AutoFarm", "target")
+AutoFarmTab:CreateSection("Auto Farm Settings")
+-- Variables
+local autoFarmEnabled = false
+local currentlyPickingUp = false
+local skippedItems = {}
+local FarmThese = {}
+local currentMethod = "Stud"
+local speedPercentage = 180 -- чуть ниже, чтобы меньше лагало
+local methods = {"Stud", "Tween", "Instant"}
+local maxItemAmounts = {
+    ["Gold Coin"] = 45, ["Rokakaka"] = 25, ["Pure Rokakaka"] = 10,
+    ["Mysterious Arrow"] = 25, ["Diamond"] = 30, ["Ancient Scroll"] = 10,
+    ["Caesar's Headband"] = 10, ["Stone Mask"] = 10,
+    ["Rib Cage of The Saint's Corpse"] = 20, ["Rib Cage of the Saint's Corpse"] = 20,
+    ["Quinton's Glove"] = 10, ["Zeppeli's Hat"] = 10, ["Lucky Arrow"] = 15,
+    ["Lucky Stone Mask"] = 10, ["Clackers"] = 10, ["Steel Ball"] = 10,
+    ["Dio's Diary"] = 10, ["Green Candy"] = 45, ["Red Candy"] = 45,
+    ["Blue Candy"] = 45, ["Yellow Candy"] = 45
+}
+local itemList = {
+    "Rokakaka", "Pure Rokakaka", "Mysterious Arrow", "Lucky Arrow", "Zepelin's Headband",
+    "Quinton's Glove", "Ancient Scroll", "Stone Mask", "Lucky Stone Mask",
+    "Rib Cage of The Saint's Corpse", "Steel Ball", "Dio's Diary", "Gold Coin",
+    "Blue Candy", "Yellow Candy", "Red Candy", "Green Candy", "Christmas Present",
+    "Zeppeli's Hat", "Diamond", "Caesar's Headband", "Gold Umbrella", "Stand Arrow", "Clackers"
+}
+for _, name in ipairs(itemList) do
+    FarmThese[name] = true
+end
+-- Кэш папки с предметами (самое важное для FPS)
+local itemsFolderCache = nil
+task.spawn(function()
+    local itemSpawns = workspace:WaitForChild("Item_Spawns", 10)
+    if itemSpawns then
+        itemsFolderCache = itemSpawns:WaitForChild("Items", 10)
+    end
+end)
+-- Оптимизированная проверка максимума предметов
+local function hasMaxItem(itemName)
+    local count = 0
+    local backpack = player:FindFirstChild("Backpack")
+    local char = player.Character
+    if backpack then
+        for _, v in ipairs(backpack:GetChildren()) do
+            if v:IsA("Tool") and (v.Name == itemName or
+               (itemName:find("Rib Cage") and v.Name:find("Rib Cage"))) then
+                count += 1
+            end
+        end
+    end
+    if char then
+        for _, v in ipairs(char:GetChildren()) do
+            if v:IsA("Tool") and (v.Name == itemName or
+               (itemName:find("Rib Cage") and v.Name:find("Rib Cage"))) then
+                count += 1
+            end
+        end
+    end
+    return maxItemAmounts[itemName] and count >= maxItemAmounts[itemName]
+end
+-- СУПЕР ОПТИМИЗИРОВАННЫЙ ПОИСК ПРЕДМЕТОВ (убран GetDescendants полностью!)
+local function getNearestItem()
+    if not itemsFolderCache then return nil end
+    local char = player.Character
+    if not char or not char:FindFirstChild("HumanoidRootPart") or char.Humanoid.Health <= 0 then
+        return nil
+    end
+    local hrp = char.HumanoidRootPart
+    local nearest, nearestDist = nil, math.huge
+    -- Models folder
+    local models = itemsFolderCache:FindFirstChild("Models")
+    if models then
+        for _, model in ipairs(models:GetChildren()) do
+            if model:IsA("Model") then
+                local prompt = model:FindFirstChildWhichIsA("ProximityPrompt", true)
+                if prompt and prompt.ObjectText then
+                    local itemName = prompt.ObjectText
+                    if (FarmThese[itemName] or
+                       (itemName:find("Rib Cage") and FarmThese["Rib Cage of The Saint's Corpse"]))
+                       and not hasMaxItem(itemName) then
+                        local itemId = tostring(model) .. itemName
+                        if skippedItems[itemId] and os.time() - skippedItems[itemId] < 30 then
+                            continue
+                        end
+                        local part = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+                        if part then
+                            local dist = (hrp.Position - part.Position).Magnitude
+                            if dist < nearestDist then
+                                nearestDist = dist
+                                nearest = {Model = model, Prompt = prompt, Part = part, Name = itemName, Id = itemId}
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    -- Root Items folder
+    for _, model in ipairs(itemsFolderCache:GetChildren()) do
+        if model:IsA("Model") then
+            local prompt = model:FindFirstChildWhichIsA("ProximityPrompt", true)
+            if prompt and prompt.ObjectText then
+                local itemName = prompt.ObjectText
+                if (FarmThese[itemName] or
+                   (itemName:find("Rib Cage") and FarmThese["Rib Cage of The Saint's Corpse"]))
+                   and not hasMaxItem(itemName) then
+                    local itemId = tostring(model) .. itemName
+                    if skippedItems[itemId] and os.time() - skippedItems[itemId] < 30 then continue end
+                    local part = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+                    if part then
+                        local dist = (hrp.Position - part.Position).Magnitude
+                        if dist < nearestDist then
+                            nearestDist = dist
+                            nearest = {Model = model, Prompt = prompt, Part = part, Name = itemName, Id = itemId}
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nearest
+end
+-- Улучшенное движение (меньше шагов = меньше лагов)
+local function moveTo(targetPos)
+    local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local target = targetPos + Vector3.new(0, 4, 0)
+    if currentMethod == "Instant" then
+        hrp.CFrame = CFrame.new(target)
+    elseif currentMethod == "Tween" then
+        local dist = (hrp.Position - target).Magnitude
+        local time = math.clamp(dist / 60, 0.6, 2) * (100 / speedPercentage)
+        TweenService:Create(hrp, TweenInfo.new(time, Enum.EasingStyle.Linear), {CFrame = CFrame.new(target)}):Play()
+        task.wait(time + 0.03)
+    else -- Stud (самый безопасный)
+        local dist = (hrp.Position - target).Magnitude
+        local steps = math.max(4, math.floor(dist / 22)) -- меньше шагов = легче
+        local delay = 0.035 / (speedPercentage / 100)
+        delay = math.clamp(delay, 0.006, 0.055)
+        local start = hrp.Position
+        for i = 1, steps do
+            if not autoFarmEnabled then break end
+            hrp.CFrame = CFrame.new(start:Lerp(target, i/steps))
+            task.wait(delay)
+            if (hrp.Position - target).Magnitude < 4 then break end
+        end
+        hrp.CFrame = CFrame.new(target)
+    end
+end
+-- ==================== UI ====================
+AutoFarmTab:CreateToggle({
+    Name = "Auto Farm",
+    CurrentValue = false,
+    Flag = "AutoFarmToggle",
+    Callback = function(Value)
+        autoFarmEnabled = Value
+        if not Value then skippedItems = {} end
+    end,
+})
+AutoFarmTab:CreateDropdown({
+    Name = "Travel Method",
+    Options = methods,
+    CurrentOption = {currentMethod},
+    Callback = function(Options)
+        currentMethod = Options[1]
+    end,
+})
+AutoFarmTab:CreateSlider({
+    Name = "Speed Adjustment",
+    Range = {50, 300},
+    Increment = 10,
+    Suffix = "%",
+    CurrentValue = speedPercentage,
+    Callback = function(Value)
+        speedPercentage = Value
+    end,
+})
+AutoFarmTab:CreateSection("Advanced Settings")
+AutoFarmTab:CreateToggle({
+    Name = "Auto Buy Lucky Arrow (75k+)",
+    CurrentValue = true,
+    Callback = function(Value) getgenv().BuyLucky = Value end,
+})
+AutoFarmTab:CreateToggle({
+    Name = "Auto Server Hop",
+    CurrentValue = false,
+    Callback = function(Value) getgenv().Hop = Value end,
+})
+-- Функция для проверки сколько Lucky Arrow уже есть
+local function hasLuckyArrows()
+    local count = 0
+    local backpack = player:FindFirstChild("Backpack")
+    if backpack then
+        for _, tool in ipairs(backpack:GetChildren()) do
+            if tool:IsA("Tool") and tool.Name == "Lucky Arrow" then
+                count = count + 1
+            end
+        end
+    end
+    return count >= 9
+end
+-- Функция для автоматической покупки Lucky Arrow
+local function autoBuyLuckyArrow()
+    if not getgenv().BuyLucky then return end
+   
+    local char = player.Character
+    if not char then return end
+   
+    local remoteEvent = char:FindFirstChild("RemoteEvent")
+    local money = player:FindFirstChild("PlayerStats") and player.PlayerStats:FindFirstChild("Money")
+   
+    if remoteEvent and money and money.Value >= 75000 then
+        pcall(function()
+            remoteEvent:FireServer("PurchaseShopItem", {
+                ["ItemName"] = "1x Lucky Arrow"
+            }, 1, 2)
+        end)
+        return true
+    end
+    return false
+end
+-- Функция для проверки пустоты папки Items
+local function isItemsFolderEmpty()
+    -- Ищем папку Item_Spawns -> Items -> Models
+    local itemSpawns = workspace:FindFirstChild("Item_Spawns")
+    if not itemSpawns then return true end
+   
+    local itemsFolder = itemSpawns:FindFirstChild("Items")
+    if not itemsFolder then return true end
+   
+    -- Проверяем папку Models
+    local modelsFolder = itemsFolder:FindFirstChild("Models")
+    if modelsFolder then
+        for _, model in pairs(modelsFolder:GetChildren()) do
+            if model:IsA("Model") then
+                local prompt = model:FindFirstChildWhichIsA("ProximityPrompt", true)
+                if prompt and prompt.ObjectText then
+                    local itemName = prompt.ObjectText
+                    if FarmThese[itemName] or
+                       (itemName == "Rib Cage of The Saint's Corpse" and FarmThese["Rib Cage of the Saint's Corpse"]) or
+                       (itemName == "Rib Cage of the Saint's Corpse" and FarmThese["Rib Cage of The Saint's Corpse"]) then
+                        if not hasMaxItem(itemName) then
+                            return false -- Нашли предмет для фарма
+                        end
+                    end
+                end
+            end
+        end
+    end
+   
+    -- Также проверяем корневую папку Items
+    for _, model in pairs(itemsFolder:GetChildren()) do
+        if model:IsA("Model") then
+            local prompt = model:FindFirstChildWhichIsA("ProximityPrompt", true)
+            if prompt and prompt.ObjectText then
+                local itemName = prompt.ObjectText
+                if FarmThese[itemName] or
+                   (itemName == "Rib Cage of The Saint's Corpse" and FarmThese["Rib Cage of the Saint's Corpse"]) or
+                   (itemName == "Rib Cage of the Saint's Corpse" and FarmThese["Rib Cage of The Saint's Corpse"]) then
+                    if not hasMaxItem(itemName) then
+                        return false -- Нашли предмет для фарма
+                    end
+                end
+            end
+        end
+    end
+   
+    return true -- Папка пустая
+end
+-- Функция для телепортации на сервер с наименьшим количеством игроков
+local function teleportToLeastPopulatedServer()
+    print("[AutoFarm] Поиск сервера с наименьшим количеством игроков...")
+   
+    local HttpService = game:GetService("HttpService")
+    local TeleportService = game:GetService("TeleportService")
+   
+    local function getServers()
+        local url = string.format("https://games.roblox.com/v1/games/%s/servers/Public?sortOrder=Asc&limit=100", game.PlaceId)
+        local success, response = pcall(function()
+            return game:HttpGet(url)
+        end)
+       
+        if success then
+            local data = HttpService:JSONDecode(response)
+            return data.data or {}
+        end
+        return {}
+    end
+   
+    local servers = getServers()
+    local bestServer = nil
+    local lowestPlayers = math.huge
+   
+    for _, server in ipairs(servers) do
+        if server.id ~= game.JobId and server.playing then
+            if server.playing < lowestPlayers then
+                lowestPlayers = server.playing
+                bestServer = server
+            end
+        end
+    end
+   
+    if bestServer then
+        Rayfield:Notify({
+            Title = "Server Hop",
+            Content = string.format("Переход на сервер с %d игроками...", lowestPlayers),
+            Duration = 3,
+            Image = 4483362458,
+            Actions = {}
+        })
+       
+        task.wait(1)
+       
+        local success, errorMsg = pcall(function()
+            TeleportService:TeleportToPlaceInstance(game.PlaceId, bestServer.id, player)
+        end)
+       
+        if not success then
+            Rayfield:Notify({
+                Title = "Ошибка",
+                Content = "Не удалось перейти: " .. tostring(errorMsg),
+                Duration = 5,
+                Image = 4483362458,
+                Actions = {}
+            })
+        end
+    else
+        Rayfield:Notify({
+            Title = "Ошибка",
+            Content = "Не найдены доступные серверы",
+            Duration = 3,
+            Image = 4483362458,
+            Actions = {}
+        })
+    end
+end
+-- Секция для добавления своих предметов
+AutoFarmTab:CreateSection("Add Custom Items")
+-- Input для добавления новых предметов
+local customItemInput = AutoFarmTab:CreateInput({
+    Name = "Add Item to Farm List",
+    PlaceholderText = "Enter item name...",
+    RemoveTextAfterFocusLost = false,
+    Callback = function(Text)
+        if Text and Text ~= "" then
+            -- Проверяем, нет ли уже такого предмета
+            local exists = false
+            for _, item in ipairs(itemList) do
+                if item == Text then
+                    exists = true
+                    break
+                end
+            end
+           
+            if not exists then
+                -- Добавляем в список
+                table.insert(itemList, Text)
+                FarmThese[Text] = true
+               
+                -- Создаем новый toggle
+                AutoFarmTab:CreateToggle({
+                    Name = Text,
+                    CurrentValue = true,
+                    Flag = "Farm" .. Text:gsub("%s+", ""):gsub("'", ""),
+                    Callback = function(Value)
+                        FarmThese[Text] = Value
+                    end,
+                })
+               
+                Rayfield:Notify({
+                    Title = "Item Added",
+                    Content = Text .. " added to farm list",
+                    Duration = 3,
+                    Image = 4483362458,
+                    Actions = {}
+                })
+               
+                print("[AutoFarm] Добавлен новый предмет для фарма: " .. Text)
+            else
+                Rayfield:Notify({
+                    Title = "Already Exists",
+                    Content = Text .. " is already in the list",
+                    Duration = 3,
+                    Image = 4483362458,
+                    Actions = {}
+                })
+            end
+        end
+    end,
+})
+-- Кнопка для удаления предмета
+AutoFarmTab:CreateInput({
+    Name = "Remove Item from Farm List",
+    PlaceholderText = "Enter item name to remove...",
+    RemoveTextAfterFocusLost = false,
+    Callback = function(Text)
+        if Text and Text ~= "" then
+            local foundIndex = nil
+            for i, item in ipairs(itemList) do
+                if item == Text then
+                    foundIndex = i
+                    break
+                end
+            end
+           
+            if foundIndex then
+                -- Удаляем из списка
+                table.remove(itemList, foundIndex)
+                FarmThese[Text] = nil
+               
+                Rayfield:Notify({
+                    Title = "Item Removed",
+                    Content = Text .. " removed from farm list",
+                    Duration = 3,
+                    Image = 4483362458,
+                    Actions = {}
+                })
+               
+                print("[AutoFarm] Предмет удален из списка фарма: " .. Text)
+            else
+                Rayfield:Notify({
+                    Title = "Not Found",
+                    Content = Text .. " not found in farm list",
+                    Duration = 3,
+                    Image = 4483362458,
+                    Actions = {}
+                })
+            end
+        end
+    end,
+})
+AutoFarmTab:CreateSection("Items to Farm")
+-- Items list без приоритетных отметок
+for _, itemName in ipairs(itemList) do
+    AutoFarmTab:CreateToggle({
+        Name = itemName,
+        CurrentValue = true,
+        Flag = "Farm" .. itemName:gsub("%s+", ""):gsub("'", ""),
+        Callback = function(Value)
+            FarmThese[itemName] = Value
+        end,
+    })
+end
+-- Оптимизированная функция поиска предметов
+local function getNearestItem()
+    local char = player.Character
+    if not char or not char:FindFirstChild("HumanoidRootPart") or char.Humanoid.Health <= 0 then
+        return nil
+    end
+   
+    local hrp = char.HumanoidRootPart
+    local nearest = nil
+    local nearestDist = math.huge
+   
+    -- Сначала ищем в папке Item_Spawns
+    local itemSpawns = workspace:FindFirstChild("Item_Spawns")
+    if itemSpawns then
+        local itemsFolder = itemSpawns:FindFirstChild("Items")
+        if itemsFolder then
+            -- Ищем в папке Models
+            local modelsFolder = itemsFolder:FindFirstChild("Models")
+            if modelsFolder then
+                for _, model in pairs(modelsFolder:GetChildren()) do
+                    if model:IsA("Model") then
+                        local prompt = model:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        if prompt and prompt.ObjectText then
+                            local itemName = prompt.ObjectText
+                           
+                            local shouldFarm = FarmThese[itemName] or
+                                              (itemName == "Rib Cage of The Saint's Corpse" and FarmThese["Rib Cage of the Saint's Corpse"]) or
+                                              (itemName == "Rib Cage of the Saint's Corpse" and FarmThese["Rib Cage of The Saint's Corpse"])
+                           
+                            if shouldFarm and not hasMaxItem(itemName) then
+                                local itemId = tostring(model) .. itemName
+                                if skippedItems[itemId] and (os.time() - skippedItems[itemId] < 30) then
+                                    continue
+                                end
+                               
+                                local part = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+                                if part then
+                                    local dist = (hrp.Position - part.Position).Magnitude
+                                    if dist < nearestDist then
+                                        nearest = {
+                                            Model = model,
+                                            Prompt = prompt,
+                                            Part = part,
+                                            Name = itemName,
+                                            Id = itemId
+                                        }
+                                        nearestDist = dist
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+           
+            -- Также ищем прямо в Items (если нет Models)
+            for _, model in pairs(itemsFolder:GetChildren()) do
+                if model:IsA("Model") then
+                    local prompt = model:FindFirstChildWhichIsA("ProximityPrompt", true)
+                    if prompt and prompt.ObjectText then
+                        local itemName = prompt.ObjectText
+                       
+                        local shouldFarm = FarmThese[itemName] or
+                                          (itemName == "Rib Cage of The Saint's Corpse" and FarmThese["Rib Cage of the Saint's Corpse"]) or
+                                          (itemName == "Rib Cage of the Saint's Corpse" and FarmThese["Rib Cage of The Saint's Corpse"])
+                       
+                        if shouldFarm and not hasMaxItem(itemName) then
+                            local itemId = tostring(model) .. itemName
+                            if skippedItems[itemId] and (os.time() - skippedItems[itemId] < 30) then
+                                continue
+                            end
+                           
+                            local part = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+                            if part then
+                                local dist = (hrp.Position - part.Position).Magnitude
+                                if dist < nearestDist then
+                                    nearest = {
+                                        Model = model,
+                                        Prompt = prompt,
+                                        Part = part,
+                                        Name = itemName,
+                                        Id = itemId
+                                    }
+                                    nearestDist = dist
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+   
+    -- Если не нашли в Item_Spawns, ищем по всему workspace
+    if not nearest then
+        for _, item in pairs(workspace:GetDescendants()) do
+            if item:IsA("Model") then
+                local prompt = item:FindFirstChildWhichIsA("ProximityPrompt", true)
+                if prompt and prompt.ObjectText then
+                    local itemName = prompt.ObjectText
+                   
+                    local shouldFarm = FarmThese[itemName] or
+                                      (itemName == "Rib Cage of The Saint's Corpse" and FarmThese["Rib Cage of the Saint's Corpse"]) or
+                                      (itemName == "Rib Cage of the Saint's Corpse" and FarmThese["Rib Cage of The Saint's Corpse"])
+                   
+                    if shouldFarm and not hasMaxItem(itemName) then
+                        local itemId = tostring(item) .. itemName
+                        if skippedItems[itemId] and (os.time() - skippedItems[itemId] < 30) then
+                            continue
+                        end
+                       
+                        local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")
+                        if part then
+                            local dist = (hrp.Position - part.Position).Magnitude
+                            if dist < nearestDist then
+                                nearest = {
+                                    Model = item,
+                                    Prompt = prompt,
+                                    Part = part,
+                                    Name = itemName,
+                                    Id = itemId
+                                }
+                                nearestDist = dist
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+   
+    return nearest
+end
+-- Улучшенная функция перемещения
+local function moveTo(targetPos)
+    local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp or not autoFarmEnabled then return end
+   
+    local target = targetPos + Vector3.new(0, 4, 0) -- +4 высота для лучшего положения
+   
+    if currentMethod == "Instant" then
+        hrp.CFrame = CFrame.new(target)
+    elseif currentMethod == "Tween" then
+        local dist = (hrp.Position - target).Magnitude
+        local baseTime = math.clamp(dist / 50, 0.8, 2.5)
+        local time = baseTime * (100 / speedPercentage)
+        TweenService:Create(hrp, TweenInfo.new(time, Enum.EasingStyle.Linear), {CFrame = CFrame.new(target)}):Play()
+        task.wait(time + 0.05)
+    elseif currentMethod == "Stud" then
+        -- Улучшенная логика скорости
+        local baseSteps = 10
+        local baseDelay = 0.03
+       
+        local speedMultiplier = speedPercentage / 100
+        local adjustedSteps = math.floor(baseSteps / speedMultiplier)
+        local adjustedDelay = baseDelay / speedMultiplier
+       
+        local distanceSteps = math.floor((hrp.Position - target).Magnitude / 30)
+        local steps = math.max(2, adjustedSteps + distanceSteps)
+       
+        adjustedDelay = math.clamp(adjustedDelay, 0.003, 0.1)
+       
+        local start = hrp.Position
+       
+        for i = 1, steps do
+            if not autoFarmEnabled then break end
+            local factor = i / steps
+            hrp.CFrame = CFrame.new(start:lerp(target, factor))
+            task.wait(adjustedDelay)
+           
+            -- Проверяем, не достигли ли цели раньше
+            if (hrp.Position - target).Magnitude < 3 then
+                break
+            end
+        end
+       
+        -- Финишная корректировка позиции
+        hrp.CFrame = CFrame.new(target)
+    end
+end
+-- Функция для ПРАВИЛЬНОГО ЗАЖИМАНИЯ E
+local function holdPickup(prompt, holdTime)
+    if not prompt or not prompt.Parent then return false end
+   
+    local startTime = os.time()
+    local char = player.Character
+   
+    if not char then return false end
+   
+    -- Сохраняем оригинальную модель предмета
+    local originalItem = prompt.Parent
+   
+    -- Начинаем зажимать E
+    VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+   
+    -- Ждем указанное время
+    while os.time() - startTime < holdTime do
+        if not autoFarmEnabled or not prompt or not prompt.Parent or prompt.Parent ~= originalItem then
+            break
+        end
+       
+        task.wait(0.05) -- Небольшая задержка для проверки
+    end
+   
+    -- Отпускаем E
+    VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+   
+    -- Проверяем результат
+    if not prompt or not prompt.Parent or prompt.Parent ~= originalItem then
+        return true -- Предмет подобрался
+    end
+   
+    return false -- Предмет не подобрался
+end
+-- Waypoints for patrolling all at Y=500
+local waypoints = {
+    Vector3.new(-623, 500, 319),
+    Vector3.new(-842, 500, -758),
+    Vector3.new(101, 500, -1133),
+    Vector3.new(1209, 500, -160),
+    Vector3.new(500, 500, 500),
+    Vector3.new(-500, 500, 500),
+    Vector3.new(500, 500, -500),
+    Vector3.new(-500, 500, -500),
+    Vector3.new(0, 500, 0),
+    Vector3.new(1000, 500, 0),
+    Vector3.new(-1000, 500, 0),
+    Vector3.new(0, 500, 1000),
+    Vector3.new(0, 500, -1000),
+    Vector3.new(700, 500, 700),
+    Vector3.new(-700, 500, -700)
+}
+local currentWaypointIndex = 1
+-- AutoFarm Main Loop с улучшенной логикой подбора предметов
+task.spawn(function()
+    local lastItemCheck = 0
+    local checkInterval = 1
+    local emptyWaitTime = 0
+    local emptyWaitThreshold = 10
+    local lastServerHop = 0
+    local serverHopCooldown = 60
+   
+    while true do
+        task.wait(0.05)
+       
+        if not autoFarmEnabled or currentlyPickingUp or not player.Character or player.Character.Humanoid.Health <= 0 then
+            continue
+        end
+       
+        -- Проверяем возможность покупки Lucky Arrow
+        if os.time() - lastItemCheck > checkInterval then
+            autoBuyLuckyArrow()
+            lastItemCheck = os.time()
+        end
+       
+        local item = getNearestItem()
+       
+        if item then
+            -- Сброс таймера пустого сервера
+            emptyWaitTime = 0
+            currentlyPickingUp = true
+           
+            -- Move to item
+            moveTo(item.Part.Position)
+           
+            -- УЛУЧШЕННАЯ ЛОГИКА ПОДБОРА: пытаемся 3 раза
+            local pickedUp = false
+            local attempts = 0
+            local maxAttempts = 3
+            local itemId = item.Id
+           
+            while not pickedUp and attempts < maxAttempts and autoFarmEnabled do
+                attempts = attempts + 1
+                print(string.format("[AutoFarm] Попытка подбора %d/%d: %s", attempts, maxAttempts, item.Name))
+               
+                -- Зажимаем E на 2 секунды
+                VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                task.wait(2) -- Ждем 2 секунды зажатия
+                VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+               
+                -- Проверяем, подобрался ли предмет
+                if not item.Model or not item.Model.Parent then
+                    pickedUp = true
+                    print("[AutoFarm] Успешно подобрано: " .. item.Name)
+                   
+                    -- Удаляем из списка пропущенных если был там
+                    if skippedItems[itemId] then
+                        skippedItems[itemId] = nil
+                    end
+                    break
+                end
+               
+                -- Если не подобрался, ждем немного и пробуем снова
+                if attempts < maxAttempts then
+                    task.wait(0.3)
+                   
+                    -- Корректируем позицию если нужно
+                    if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                        local hrp = player.Character.HumanoidRootPart
+                        local dist = (hrp.Position - item.Part.Position).Magnitude
+                        if dist > 5 then
+                            -- Слишком далеко, подходим ближе
+                            moveTo(item.Part.Position)
+                        end
+                    end
+                end
+            end
+           
+            if not pickedUp then
+                -- Пропускаем предмет если не подобрался за 3 попытки
+                skippedItems[itemId] = os.time()
+                print("[AutoFarm] Пропускаем предмет: " .. item.Name .. " (не подобрался за " .. maxAttempts .. " попытки)")
+               
+                -- Отходим немного назад чтобы избежать застревания
+                if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                    local hrp = player.Character.HumanoidRootPart
+                    local backwardCF = hrp.CFrame * CFrame.new(0, 0, -10)
+                    local moveTween = TweenService:Create(hrp, TweenInfo.new(0.5, Enum.EasingStyle.Linear), {CFrame = backwardCF})
+                    moveTween:Play()
+                    task.wait(0.5)
+                end
+            end
+           
+            currentlyPickingUp = false
+           
+            -- Короткая задержка перед следующим предметом
+            task.wait(0.2)
+        else
+            -- Патрулирование когда нет предметов
+            if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                local hrp = player.Character.HumanoidRootPart
+                local targetPos = waypoints[currentWaypointIndex]
+                moveTo(targetPos)
+                local dist = (hrp.Position - targetPos).Magnitude
+                if dist < 10 then
+                    currentWaypointIndex = (currentWaypointIndex % #waypoints) + 1
+                end
+            end
+           
+            -- Предметов нет, увеличиваем таймер пустого сервера
+            emptyWaitTime = emptyWaitTime + 0.05
+           
+            -- Если включен server hop и прошло достаточно времени с последнего хопа
+            if getgenv().Hop and emptyWaitTime >= emptyWaitThreshold then
+                local currentTime = os.time()
+               
+                -- Проверяем кулдаун
+                if currentTime - lastServerHop < serverHopCooldown then
+                    print(string.format("[AutoFarm] Ждем кулдаун сервер хопа: %d сек осталось", serverHopCooldown - (currentTime - lastServerHop)))
+                    continue
+                end
+               
+                -- Проверяем, действительно ли папка items пустая
+                if not isItemsFolderEmpty() then
+                    -- Есть предметы, но мы их не видим (возможно из-за фильтров)
+                    print("[AutoFarm] В папке items есть предметы, но они не в списке фарма")
+                    emptyWaitTime = 0 -- Сбрасываем таймер
+                    continue
+                end
+               
+                local shouldHop = true
+               
+                -- Проверяем условия для хопа
+                if getgenv().BuyLucky then
+                    local money = player:FindFirstChild("PlayerStats") and player.PlayerStats:FindFirstChild("Money")
+                    if money and money.Value >= 75000 and not hasLuckyArrows() then
+                        shouldHop = false
+                        print("[AutoFarm] Остаемся на сервере - достаточно денег для покупки Lucky Arrow (" .. money.Value .. ") и их меньше 9")
+                    end
+                end
+               
+                if shouldHop then
+                    print("[AutoFarm] Папка items пустая " .. emptyWaitThreshold .. " секунд, делаем хоп...")
+                    lastServerHop = os.time()
+                   
+                    Rayfield:Notify({
+                        Title = "Server Hop",
+                        Content = "Папка items пустая, переходим на сервер с меньшим количеством игроков...",
+                        Duration = 3,
+                        Image = 4483362458,
+                        Actions = {}
+                    })
+                   
+                    -- Запускаем телепортацию
+                    teleportToLeastPopulatedServer()
+                   
+                    -- Сброс таймера и ожидание
+                    emptyWaitTime = 0
+                    task.wait(10) -- Ждем перед проверкой снова
+                else
+                    -- Если не хопим, ждем подольше
+                    task.wait(10)
+                end
+            end
+        end
+    end
+end)
+
+-- Teleport Tab
+local TeleportTab = Window:CreateTab("Teleport", "map-pin") -- Lucide icon "map-pin"
+
+-- ==================== LOCATION TELEPORTS ====================
+TeleportTab:CreateSection("Location Teleports")
+
+-- Координаты для локаций (места, достопримечательности)
+local locations = {
+    ["Vampire's Bar"] = Vector3.new(393.32757568359375, -31.443775177001953, -173.46499633789062),
+    ["Eli's Pizzeria"] = Vector3.new(124.5, 6.0, 71.7),
+    ["Arcade"] = Vector3.new(272.5, 5.1, -241.1),
+    ["Naples Accessories"] = Vector3.new(507.3, 0.9, -65.0),
+    ["Parking Lot"] = Vector3.new(-38.2, 0.0, -793.0),
+    ["Merchant's Keep"] = Vector3.new(-622.0, -25.9, -336.6),  -- Добавь свои координаты
+    ["Heaven Arena"] = Vector3.new(8549.8, -479.2, 8122.1),   -- Добавь свои координаты
+}
+
+-- ==================== NPC TELEPORTS ====================
+TeleportTab:CreateSection("NPC Teleports")
+
+-- Координаты для NPC (торговцы, квестгиверы)
+local npcLocations = {
+    ["Lisa Lisa"] = Vector3.new(421.1, 7.9, -283.7),
+    ["Quinton"] = Vector3.new(289.6, 0.2, 104.2),
+    ["ShiftPlox (Item Seller)"] = Vector3.new(-702.2, -25.4, -332.8),  -- Добавь свои координаты
+    ["DIO (Jotaro Quest)"] = Vector3.new(307.4, -25.8, 479.3),            -- Добавь свои координаты
+    ["Atmere (Pizzaman)"] = Vector3.new(108.2, 6.0, 71.5),                -- Добавь свои координаты
+    ["Gyro Zeppelin"] = Vector3.new(118.8, 5.9, 105.8),                  -- Добавь свои координаты
+    ["Papagon??? (Cafeman)"] = Vector3.new(200.7, 4.5, 180.3),                 -- Добавь свои координаты
+}
+
+-- Функция телепортации в конкретную точку
+local function teleportToLocation(locationName, isNPC)
+    local locTable = isNPC and npcLocations or locations
+    local typeStr = isNPC and "NPC" or "location"
+    
+    if not locationName or not locTable[locationName] then
+        Rayfield:Notify({
+            Title = "Error",
+            Content = typeStr .. " not found: " .. tostring(locationName),
+            Duration = 3,
+            Image = 4483362458,
+            Actions = {}
+        })
+        return
+    end
+    
+    local char = player.Character
+    if not char or not char:FindFirstChild("HumanoidRootPart") then
+        Rayfield:Notify({
+            Title = "Error",
+            Content = "Character not found!",
+            Duration = 3,
+            Image = 4483362458,
+            Actions = {}
+        })
+        return
+    end
+    
+    local hrp = char.HumanoidRootPart
+    local targetPos = locTable[locationName]
+    
+    Rayfield:Notify({
+        Title = "Teleporting",
+        Content = "Teleporting to " .. locationName .. "...",
+        Duration = 2,
+        Image = 4483362458,
+        Actions = {}
+    })
+    
+    -- Метод Stud для безопасной телепортации
+    local baseSteps = 10
+    local baseDelay = 0.03
+    local speedMultiplier = 1
+    local adjustedSteps = math.floor(baseSteps / speedMultiplier)
+    local adjustedDelay = baseDelay / speedMultiplier
+    
+    local start = hrp.Position
+    local target = targetPos + Vector3.new(0, 4, 0) -- +4 высота для лучшего положения
+    local steps = math.max(2, adjustedSteps + math.floor((start - target).Magnitude / 30))
+    
+    adjustedDelay = math.clamp(adjustedDelay, 0.003, 0.1)
+    
+    for i = 1, steps do
+        local factor = i / steps
+        hrp.CFrame = CFrame.new(start:lerp(target, factor))
+        task.wait(adjustedDelay)
+        
+        -- Проверяем, не достигли ли цели раньше
+        if (hrp.Position - target).Magnitude < 3 then
+            break
+        end
+    end
+    
+    -- Финишная корректировка позиции
+    hrp.CFrame = CFrame.new(target)
+    
+    Rayfield:Notify({
+        Title = "Success",
+        Content = "Arrived at " .. locationName,
+        Duration = 2,
+        Image = 4483362458,
+        Actions = {}
+    })
+end
+
+-- Создаем кнопки для всех локаций
+TeleportTab:CreateParagraph({
+    Title = "Locations",
+    Content = "Teleport to different areas of the map"
+})
+
+for locationName, _ in pairs(locations) do
+    TeleportTab:CreateButton({
+        Name = " " .. locationName,
+        Callback = function()
+            teleportToLocation(locationName, false)
+        end,
+    })
+end
+
+-- Создаем кнопки для всех NPC
+TeleportTab:CreateParagraph({
+    Title = "NPCs",
+    Content = "Teleport to important NPCs and vendors"
+})
+
+for npcName, _ in pairs(npcLocations) do
+    TeleportTab:CreateButton({
+        Name = "👤 " .. npcName,
+        Callback = function()
+            teleportToLocation(npcName, true)
+        end,
+    })
+end
+
+-- ==================== CUSTOM TELEPORT ====================
+TeleportTab:CreateSection("Custom Teleport")
+
+-- Поле для ввода кастомных координат
+local customX = 0
+local customY = 0
+local customZ = 0
+
+TeleportTab:CreateInput({
+    Name = "Custom X Coordinate",
+    PlaceholderText = "Enter X value",
+    RemoveTextAfterFocusLost = false,
+    Callback = function(Text)
+        customX = tonumber(Text) or 0
+    end,
+})
+
+TeleportTab:CreateInput({
+    Name = "Custom Y Coordinate",
+    PlaceholderText = "Enter Y value",
+    RemoveTextAfterFocusLost = false,
+    Callback = function(Text)
+        customY = tonumber(Text) or 0
+    end,
+})
+
+TeleportTab:CreateInput({
+    Name = "Custom Z Coordinate",
+    PlaceholderText = "Enter Z value",
+    RemoveTextAfterFocusLost = false,
+    Callback = function(Text)
+        customZ = tonumber(Text) or 0
+    end,
+})
+
+-- Кнопка телепортации по кастомным координатам
+TeleportTab:CreateButton({
+    Name = "Teleport to Custom Coordinates",
+    Callback = function()
+        local char = player.Character
+        if not char or not char:FindFirstChild("HumanoidRootPart") then
+            Rayfield:Notify({
+                Title = "Error",
+                Content = "Character not found!",
+                Duration = 3,
+                Image = 4483362458,
+                Actions = {}
+            })
+            return
+        end
+        
+        local hrp = char.HumanoidRootPart
+        local targetPos = Vector3.new(customX, customY, customZ)
+        
+        Rayfield:Notify({
+            Title = "Teleporting",
+            Content = string.format("Teleporting to X:%.1f Y:%.1f Z:%.1f...", customX, customY, customZ),
+            Duration = 2,
+            Image = 4483362458,
+            Actions = {}
+        })
+        
+        -- Метод Stud для безопасной телепортации
+        local baseSteps = 10
+        local baseDelay = 0.03
+        local speedMultiplier = 1
+        local adjustedSteps = math.floor(baseSteps / speedMultiplier)
+        local adjustedDelay = baseDelay / speedMultiplier
+        
+        local start = hrp.Position
+        local target = targetPos + Vector3.new(0, 4, 0) -- +4 высота
+        local steps = math.max(2, adjustedSteps + math.floor((start - target).Magnitude / 30))
+        
+        adjustedDelay = math.clamp(adjustedDelay, 0.003, 0.1)
+        
+        for i = 1, steps do
+            local factor = i / steps
+            hrp.CFrame = CFrame.new(start:lerp(target, factor))
+            task.wait(adjustedDelay)
+            
+            if (hrp.Position - target).Magnitude < 3 then
+                break
+            end
+        end
+        
+        hrp.CFrame = CFrame.new(target)
+        
+        Rayfield:Notify({
+            Title = "Success",
+            Content = string.format("Arrived at X:%.1f Y:%.1f Z:%.1f", customX, customY, customZ),
+            Duration = 2,
+            Image = 4483362458,
+            Actions = {}
+        })
+    end,
+})
+
+-- Кнопка для копирования текущих координат
+TeleportTab:CreateButton({
+    Name = "Copy Current Position",
+    Callback = function()
+        local char = player.Character
+        if char and char:FindFirstChild("HumanoidRootPart") then
+            local hrp = char.HumanoidRootPart
+            local pos = hrp.Position
+            local text = string.format("Vector3.new(%.1f, %.1f, %.1f)", pos.X, pos.Y, pos.Z)
+            setclipboard(text)
+            
+            Rayfield:Notify({
+                Title = "Position Copied",
+                Content = "Coordinates copied to clipboard!",
+                Duration = 3,
+                Image = 4483362458,
+                Actions = {}
+            })
+        else
+            Rayfield:Notify({
+                Title = "Error",
+                Content = "Character not found!",
+                Duration = 3,
+                Image = 4483362458,
+                Actions = {}
+            })
+        end
+    end,
+})
+
+-- Кнопка для добавления текущей позиции в NPC список
+TeleportTab:CreateButton({
+    Name = "Add Current as NPC",
+    Callback = function()
+        local char = player.Character
+        if char and char:FindFirstChild("HumanoidRootPart") then
+            local hrp = char.HumanoidRootPart
+            local pos = hrp.Position
+            local text = string.format('["New NPC"] = Vector3.new(%.1f, %.1f, %.1f),', pos.X, pos.Y, pos.Z)
+            setclipboard(text)
+            
+            Rayfield:Notify({
+                Title = "NPC Position Copied",
+                Content = "Add this to your npcLocations table!",
+                Duration = 4,
+                Image = 4483362458,
+                Actions = {}
+            })
+        end
+    end,
+})
+
+print("KutuBimba Teleport Tab loaded")
+
+-- ==================== 3D HIGHLIGHT ESP (ЧИСТЫЙ, БЕЗ GUI) ====================
+local VisualTab = Window:CreateTab("Visual", "eye")
+
+-- Services
+local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
+local Camera = workspace.CurrentCamera
+
+-- Settings
+local visualSettings = {
+    esp = false,
+    espColor = Color3.fromRGB(255, 0, 0),
+    fullbright = false,
+    brightness = 3,
+    customfov = false,
+    fov = 70,
+    itemESP = false,
+    itemESPColor = Color3.fromRGB(0, 255, 0),
+}
+
+-- Хранилище всех Highlight'ов
+local highlightCache = {}
+local itemHighlightCache = {}
+
+-- СПИСОК ПРЕДМЕТОВ ИЗ АВТОФАРМА
+local itemList = {
+    "Rokakaka", "Pure Rokakaka", "Mysterious Arrow", "Lucky Arrow", "Zepelin's Headband",
+    "Quinton's Glove", "Ancient Scroll", "Stone Mask", "Lucky Stone Mask",
+    "Rib Cage of The Saint's Corpse", "Steel Ball", "Dio's Diary", "Gold Coin",
+    "Blue Candy", "Yellow Candy", "Red Candy", "Green Candy", "Christmas Present",
+    "Zeppeli's Hat", "Diamond", "Caesar's Headband", "Gold Umbrella", "Stand Arrow", "Clackers"
+}
+
+-- Функция для проверки, является ли модель предметом (используем список из автофарма)
+local function isItemModel(model)
+    if not model:IsA("Model") then return false end
+    
+    -- Пропускаем игроков и NPC (у них есть Humanoid)
+    if model:FindFirstChild("Humanoid") then
+        return false
+    end
+    
+    -- Пропускаем если это сам игрок
+    if model == player.Character then
+        return false
+    end
+    
+    -- Проверяем наличие ProximityPrompt (у предметов он есть)
+    local prompt = model:FindFirstChildWhichIsA("ProximityPrompt", true)
+    if not prompt then return false end
+    
+    -- Получаем название предмета
+    local itemName = prompt.ObjectText or ""
+    
+    -- Проверяем по списку из автофарма
+    for _, validItem in ipairs(itemList) do
+        if itemName == validItem or itemName:find(validItem) then
+            return true
+        end
+    end
+    
+    -- Дополнительная проверка для Rib Cage (может быть два варианта написания)
+    if itemName:find("Rib Cage") then
+        return true
+    end
+    
+    return false
+end
+
+-- Функция для поиска всех предметов в игре
+local function getAllItems()
+    local items = {}
+    local processed = {} -- для избежания дубликатов
+    
+    -- Ищем в Item_Spawns
+    local itemSpawns = workspace:FindFirstChild("Item_Spawns")
+    if itemSpawns then
+        local itemsFolder = itemSpawns:FindFirstChild("Items")
+        if itemsFolder then
+            -- В папке Models
+            local modelsFolder = itemsFolder:FindFirstChild("Models")
+            if modelsFolder then
+                for _, model in ipairs(modelsFolder:GetChildren()) do
+                    if isItemModel(model) and not processed[model] then
+                        table.insert(items, model)
+                        processed[model] = true
+                    end
+                end
+            end
+            
+            -- В корне Items
+            for _, model in ipairs(itemsFolder:GetChildren()) do
+                if isItemModel(model) and not processed[model] then
+                    table.insert(items, model)
+                    processed[model] = true
+                end
+            end
+        end
+    end
+    
+    -- Ищем по всему workspace
+    for _, item in ipairs(workspace:GetDescendants()) do
+        if item:IsA("Model") and not processed[item] then
+            if isItemModel(item) then
+                table.insert(items, item)
+                processed[item] = true
+            end
+        end
+    end
+    
+    return items
+end
+
+-- Функция для применения Highlight к предмету
+local function applyItemHighlight(item)
+    if not item then return end
+    
+    -- Проверяем, есть ли уже подсветка
+    for _, cache in ipairs(itemHighlightCache) do
+        if cache.Item == item then
+            return -- Уже есть подсветка
+        end
+    end
+    
+    -- Получаем название предмета через ProximityPrompt
+    local prompt = item:FindFirstChildWhichIsA("ProximityPrompt", true)
+    local itemName = prompt and prompt.ObjectText or "Unknown Item"
+    
+    -- Создаем Highlight
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "KutuBimbaItemESP"
+    highlight.Adornee = item
+    highlight.FillColor = visualSettings.itemESPColor
+    highlight.OutlineColor = Color3.new(1, 1, 1)
+    highlight.FillTransparency = 0.3
+    highlight.OutlineTransparency = 0
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.Parent = item
+    
+    -- Сохраняем в кэш
+    table.insert(itemHighlightCache, {
+        Item = item,
+        Highlight = highlight,
+        Name = itemName
+    })
+end
+
+-- Функция для удаления Highlight'а с предмета
+local function removeItemHighlight(item)
+    for i, cache in ipairs(itemHighlightCache) do
+        if cache.Item == item then
+            if cache.Highlight then
+                cache.Highlight:Destroy()
+            end
+            table.remove(itemHighlightCache, i)
+            break
+        end
+    end
+end
+
+-- Функция для очистки всех Highlight'ов предметов
+local function clearAllItemHighlights()
+    for _, cache in ipairs(itemHighlightCache) do
+        if cache.Highlight then
+            pcall(function() cache.Highlight:Destroy() end)
+        end
+    end
+    itemHighlightCache = {}
+end
+
+-- Функция для обновления ESP предметов
+local function updateItemESP()
+    if not visualSettings.itemESP then
+        clearAllItemHighlights()
+        return
+    end
+    
+    local items = getAllItems()
+    
+    -- Удаляем подсветки для предметов, которых больше нет
+    for i = #itemHighlightCache, 1, -1 do
+        local cache = itemHighlightCache[i]
+        if not cache.Item or not cache.Item.Parent then
+            if cache.Highlight then
+                pcall(function() cache.Highlight:Destroy() end)
+            end
+            table.remove(itemHighlightCache, i)
+        end
+    end
+    
+    -- Добавляем подсветки для новых предметов
+    for _, item in ipairs(items) do
+        -- Пропускаем, если уже есть подсветка
+        local hasHighlight = false
+        for _, cache in ipairs(itemHighlightCache) do
+            if cache.Item == item then
+                hasHighlight = true
+                break
+            end
+        end
+        
+        if not hasHighlight then
+            applyItemHighlight(item)
+        end
+    end
+end
+
+-- Создание/обновление Highlight для игрока
+local function applyHighlight(plr)
+    if plr == player then return end
+    if highlightCache[plr] then return end
+
+    local char = plr.Character or plr.CharacterAdded:Wait()
+    if not char then return end
+
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "KutuBimbaESP"
+    highlight.Adornee = char
+    highlight.FillColor = visualSettings.espColor
+    highlight.OutlineColor = Color3.new(1, 1, 1)
+    highlight.FillTransparency = 0.5
+    highlight.OutlineTransparency = 0
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.Parent = char
+
+    highlightCache[plr] = highlight
+end
+
+-- Удаление Highlight'а у игрока
+local function removeHighlight(plr)
+    if highlightCache[plr] then
+        highlightCache[plr]:Destroy()
+        highlightCache[plr] = nil
+    end
+end
+
+-- Полное отключение ESP (очищает ВСЁ)
+local function disableAllESP()
+    for plr, hl in pairs(highlightCache) do
+        if hl then hl:Destroy() end
+    end
+    table.clear(highlightCache)
+end
+
+-- Применяем ESP ко всем существующим игрокам
+local function initESP()
+    for _, plr in ipairs(Players:GetPlayers()) do
+        applyHighlight(plr)
+    end
+
+    -- Новый игрок
+    Players.PlayerAdded:Connect(function(plr)
+        if visualSettings.esp then
+            applyHighlight(plr)
+        end
+    end)
+
+    -- Игрок вышел
+    Players.PlayerRemoving:Connect(function(plr)
+        removeHighlight(plr)
+    end)
+
+    -- Респавн персонажа
+    Players.PlayerAdded:Connect(function(plr)
+        plr.CharacterAdded:Connect(function()
+            if visualSettings.esp then
+                task.wait(0.3)
+                applyHighlight(plr)
+            end
+        end)
+    end)
+end
+
+initESP()
+
+-- Fullbright
+local function applyFullbright(on)
+    if on then
+        Lighting.Brightness = visualSettings.brightness
+        Lighting.ClockTime = 12
+        Lighting.FogEnd = 100000
+        Lighting.GlobalShadows = false
+    else
+        Lighting.Brightness = 1
+        Lighting.ClockTime = 14
+        Lighting.GlobalShadows = true
+    end
+end
+
+-- Периодическое обновление ESP предметов
+task.spawn(function()
+    while true do
+        task.wait(2) -- Обновляем каждые 2 секунды
+        if visualSettings.itemESP then
+            pcall(updateItemESP)
+        end
+    end
+end)
+
+-- Отслеживание новых предметов (через ChildAdded)
+local function setupItemDetection()
+    local function watchFolder(folder)
+        if not folder then return end
+        
+        folder.ChildAdded:Connect(function(child)
+            if visualSettings.itemESP and child:IsA("Model") then
+                task.wait(0.5) -- Даем время на загрузку
+                if isItemModel(child) then
+                    applyItemHighlight(child)
+                end
+            end
+        end)
+    end
+    
+    -- Отслеживаем папки с предметами
+    local itemSpawns = workspace:FindFirstChild("Item_Spawns")
+    if itemSpawns then
+        local itemsFolder = itemSpawns:FindFirstChild("Items")
+        if itemsFolder then
+            watchFolder(itemsFolder)
+            
+            local modelsFolder = itemsFolder:FindFirstChild("Models")
+            if modelsFolder then
+                watchFolder(modelsFolder)
+            end
+        end
+    end
+end
+
+task.spawn(setupItemDetection)
+
+-- ==================== UI ====================
+VisualTab:CreateSection("ESP Players")
+
+VisualTab:CreateToggle({
+    Name = "ESP",
+    CurrentValue = false,
+    Flag = "ESPToggle",
+    Callback = function(Value)
+        visualSettings.esp = Value
+        
+        if Value then
+            -- Включаем на всех
+            for _, plr in ipairs(Players:GetPlayers()) do
+                applyHighlight(plr)
+            end
+        else
+            -- Полностью выключаем и очищаем
+            disableAllESP()
+        end
+    end,
+})
+
+VisualTab:CreateColorPicker({
+    Name = "Player Highlight Color",
+    Color = Color3.fromRGB(255, 0, 0),
+    Callback = function(Value)
+        visualSettings.espColor = Value
+        
+        -- Обновляем цвет у всех активных подсветок игроков
+        for _, highlight in pairs(highlightCache) do
+            if highlight then
+                highlight.FillColor = Value
+            end
+        end
+    end,
+})
+
+VisualTab:CreateSection("ESP Items")
+
+VisualTab:CreateToggle({
+    Name = "Item ESP",
+    CurrentValue = false,
+    Flag = "ItemESPToggle",
+    Callback = function(Value)
+        visualSettings.itemESP = Value
+        
+        if Value then
+            -- Включаем ESP предметов
+            pcall(updateItemESP)
+            Rayfield:Notify({
+                Title = "Item ESP",
+                Content = "Item highlights enabled (using farm list)",
+                Duration = 2,
+                Image = 4483362458,
+                Actions = {}
+            })
+        else
+            -- Выключаем
+            clearAllItemHighlights()
+            Rayfield:Notify({
+                Title = "Item ESP",
+                Content = "Item highlights disabled",
+                Duration = 2,
+                Image = 4483362458,
+                Actions = {}
+            })
+        end
+    end,
+})
+
+VisualTab:CreateColorPicker({
+    Name = "Item Highlight Color",
+    Color = Color3.fromRGB(0, 255, 0),
+    Callback = function(Value)
+        visualSettings.itemESPColor = Value
+        
+        -- Обновляем цвет у всех активных подсветок предметов
+        for _, cache in ipairs(itemHighlightCache) do
+            if cache.Highlight then
+                cache.Highlight.FillColor = Value
+            end
+        end
+    end,
+})
+
+VisualTab:CreateButton({
+    Name = "Refresh Item ESP",
+    Callback = function()
+        if visualSettings.itemESP then
+            clearAllItemHighlights()
+            task.wait(0.5)
+            pcall(updateItemESP)
+            Rayfield:Notify({
+                Title = "Item ESP",
+                Content = "Item highlights refreshed",
+                Duration = 2,
+                Image = 4483362458,
+                Actions = {}
+            })
+        end
+    end,
+})
+
+VisualTab:CreateSection("Visual Effects")
+
+VisualTab:CreateToggle({
+    Name = "Fullbright",
+    CurrentValue = false,
+    Callback = function(Value)
+        visualSettings.fullbright = Value
+        applyFullbright(Value)
+    end,
+})
+
+VisualTab:CreateSlider({
+    Name = "Brightness",
+    Range = {1, 10},
+    Increment = 0.5,
+    CurrentValue = 3,
+    Callback = function(Value)
+        visualSettings.brightness = Value
+        if visualSettings.fullbright then 
+            applyFullbright(true) 
+        end
+    end,
+})
+
+VisualTab:CreateToggle({
+    Name = "Custom FOV",
+    CurrentValue = false,
+    Callback = function(Value)
+        visualSettings.customfov = Value
+        Camera.FieldOfView = Value and visualSettings.fov or 70
+    end,
+})
+
+VisualTab:CreateSlider({
+    Name = "FOV Value",
+    Range = {60, 120},
+    Increment = 5,
+    CurrentValue = 70,
+    Callback = function(Value)
+        visualSettings.fov = Value
+        if visualSettings.customfov then
+            Camera.FieldOfView = Value
+        end
+    end,
+})
+
+print("✅ KutuBimba Visual Tab loaded with Item ESP (using farm list)!")
+
+-- AutoSell Tab
+local AutoSellTab = Window:CreateTab("AutoSell", "shopping-cart") -- Lucide icon "shopping-cart"
+
+AutoSellTab:CreateSection("Auto Sell Settings")
+
+-- AutoSell Variables
+local autoSellEnabled = false
+local autoSellLoop = nil
+local lastSellTime = 0
+local SellThese = {}
+
+-- Items to sell
+local sellItemList = {
+    "Rokakaka", "Pure Rokakaka", "Mysterious Arrow", "Zepelin's Headband",
+    "Quinton's Glove", "Ancient Scroll", "Stone Mask", "Rib Cage of The Saint's Corpse", 
+    "Steel Ball", "Dio's Diary", "Gold Coin", 
+    "Blue Candy", "Yellow Candy", "Red Candy", "Green Candy", 
+    "Zeppeli's Hat", "Diamond", "Caesar's Headband", "Stand Arrow", "Clackers"
+}
+
+-- Initialize all items to sell
+for _, name in ipairs(sellItemList) do 
+    SellThese[name] = true 
+end
+
+-- Функция для проверки и продажи предметов
+local function trySellItems()
+    local char = player.Character
+    if not char or char.Humanoid.Health <= 0 then 
+        return false 
+    end
+
+    local humanoid = char:FindFirstChild("Humanoid")
+    local remoteEvent = char:FindFirstChild("RemoteEvent")
+    if not humanoid or not remoteEvent then 
+        return false 
+    end
+
+    -- Собираем все предметы для продажи
+    local toolsToSell = {}
+    
+    -- Проверяем Backpack
+    local backpack = player:FindFirstChild("Backpack")
+    if backpack then
+        for _, tool in ipairs(backpack:GetChildren()) do
+            if tool:IsA("Tool") and SellThese[tool.Name] then
+                table.insert(toolsToSell, tool)
+            end
+        end
+    end
+    
+    -- Проверяем Character (экипированные предметы)
+    for _, tool in ipairs(char:GetChildren()) do
+        if tool:IsA("Tool") and SellThese[tool.Name] then
+            table.insert(toolsToSell, tool)
+        end
+    end
+
+    if #toolsToSell == 0 then 
+        return false 
+    end
+
+    local soldSomething = false
+    
+    for _, tool in ipairs(toolsToSell) do
+        if not autoSellEnabled then break end
+        
+        -- Если предмет экипирован, продаем его
+        if tool.Parent == char then
+            pcall(function()
+                remoteEvent:FireServer("EndDialogue", {
+                    ["NPC"] = "Merchant",
+                    ["Dialogue"] = "Dialogue5",
+                    ["Option"] = "Option2"
+                })
+            end)
+            soldSomething = true
+            task.wait(0.1) -- небольшая задержка
+        else
+            -- Если предмет в Backpack, экипируем и продаем
+            local success = pcall(function()
+                humanoid:EquipTool(tool)
+            end)
+            
+            if success then
+                task.wait(0.1) -- ждем экипировки
+                pcall(function()
+                    remoteEvent:FireServer("EndDialogue", {
+                        ["NPC"] = "Merchant",
+                        ["Dialogue"] = "Dialogue5",
+                        ["Option"] = "Option2"
+                    })
+                end)
+                soldSomething = true
+                task.wait(0.1) -- небольшая задержка
+            end
+        end
+    end
+
+    return soldSomething
+end
+
+-- Главный цикл AutoSell (НЕПРЕРЫВНАЯ РАБОТА)
+local function startAutoSell()
+    local sellCooldown = 0.3 -- базовая задержка между попытками продажи
+    local consecutiveFails = 0
+    
+    while autoSellEnabled do
+        if not player.Character or player.Character.Humanoid.Health <= 0 then
+            task.wait(1)
+            continue
+        end
+        
+        local sold = trySellItems()
+        
+        if sold then
+            lastSellTime = os.time()
+            consecutiveFails = 0
+            sellCooldown = 0.3 -- быстрая проверка после успешной продажи
+        else
+            consecutiveFails = consecutiveFails + 1
+            
+            -- Адаптивная задержка: чем дольше ничего не продается, тем реже проверяем
+            if consecutiveFails < 5 then
+                sellCooldown = 0.5
+            elseif consecutiveFails < 10 then
+                sellCooldown = 1.0
+            elseif consecutiveFails < 20 then
+                sellCooldown = 2.0
+            else
+                sellCooldown = 3.0 -- максимальная задержка при долгом отсутствии предметов
+            end
+        end
+        
+        task.wait(sellCooldown)
+    end
+end
+
+-- AutoSell Main Toggle
+AutoSellTab:CreateToggle({
+    Name = "Auto Sell",
+    CurrentValue = false,
+    Flag = "AutoSellToggle",
+    Callback = function(Value)
+        autoSellEnabled = Value
+        
+        if autoSellEnabled then
+            -- Запускаем новый цикл продажи
+            if autoSellLoop then
+                task.cancel(autoSellLoop)
+            end
+            
+            autoSellLoop = task.spawn(startAutoSell)
+            print("[AutoSell] Запущен непрерывный режим продажи")
+        else
+            if autoSellLoop then
+                task.cancel(autoSellLoop)
+                autoSellLoop = nil
+            end
+            print("[AutoSell] Остановлен")
+        end
+    end,
+})
+
+AutoSellTab:CreateSection("Items to Sell")
+
+-- Items list
+for _, itemName in ipairs(sellItemList) do
+    AutoSellTab:CreateToggle({
+        Name = itemName,
+        CurrentValue = true,
+        Flag = "Sell" .. itemName:gsub("%s+", ""):gsub("'", ""),
+        Callback = function(Value)
+            SellThese[itemName] = Value
+        end,
+    })
+end
+
+-- Статус в консоли
+task.spawn(function()
+    while true do
+        task.wait(10)
+        if autoSellEnabled then
+            local timeSinceLastSell = os.time() - lastSellTime
+            if timeSinceLastSell > 30 then
+                print("[AutoSell] В режиме ожидания... (предметов для продажи нет)")
+            else
+                print("[AutoSell] Работает в непрерывном режиме")
+            end
+        end
+    end
+end)
+
+print("✅ KutuBimba AutoSell Tab loaded - НЕПРЕРЫВНАЯ РАБОТА ВКЛЮЧЕНА!")
+
+-- Misc Tab
+local MiscTab = Window:CreateTab("Misc", "settings") -- Lucide icon "settings"
+
+MiscTab:CreateSection("AutoFarm Utilities")
+
+-- Anti AFK Variables
+local antiAfkEnabled = false
+local antiAfkConnection = nil
+
+-- Функция Anti AFK (взята из предоставленного скрипта)
+local function enableAntiAFK()
+    if antiAfkEnabled then return end
+    
+    -- Создаем виртуального пользователя для предотвращения AFK
+    local virtualUser = game:service'VirtualUser'
+    
+    -- Подключаемся к событию Idled
+    antiAfkConnection = game:service'Players'.LocalPlayer.Idled:connect(function()
+        virtualUser:CaptureController()
+        virtualUser:ClickButton2(Vector2.new())
+    end)
+    
+    antiAfkEnabled = true
+    print("[Anti AFK] Включен")
+end
+
+-- Функция отключения Anti AFK
+local function disableAntiAFK()
+    if not antiAfkEnabled then return end
+    
+    if antiAfkConnection then
+        antiAfkConnection:Disconnect()
+        antiAfkConnection = nil
+    end
+    
+    antiAfkEnabled = false
+    print("[Anti AFK] Отключен")
+end
+
+-- Anti AFK Toggle
+MiscTab:CreateToggle({
+    Name = "Anti AFK",
+    CurrentValue = false,
+    Flag = "AntiAFKToggle",
+    Callback = function(Value)
+        if Value then
+            enableAntiAFK()
+            Rayfield:Notify({
+                Title = "Anti AFK",
+                Content = "Anti AFK enabled",
+                Duration = 3,
+                Image = 4483362458,
+                Actions = {}
+            })
+        else
+            disableAntiAFK()
+            Rayfield:Notify({
+                Title = "Anti AFK",
+                Content = "Anti AFK disabled",
+                Duration = 2,
+                Image = 4483362458,
+                Actions = {}
+            })
+        end
+    end,
+})
+
+
+-- AFK Camera Variables
+local afkCameraEnabled = false
+local afkCameraConnection = nil
+local originalCameraType = nil
+local originalCameraSubject = nil
+local afkCameraHeight = 30 -- высота камеры над головой
+local cameraDistance = 20 -- расстояние от игрока
+
+-- Функция для включения AFK Camera (вид от третьего лица сверху)
+local function enableAFKCamera()
+    if afkCameraEnabled then return end
+    
+    local camera = workspace.CurrentCamera
+    local char = player.Character
+    
+    if not char or not char:FindFirstChild("HumanoidRootPart") then
+        Rayfield:Notify({
+            Title = "Error",
+            Content = "Character not found!",
+            Duration = 3,
+            Image = 4483362458,
+            Actions = {}
+        })
+        return
+    end
+    
+    -- Сохраняем оригинальные настройки камеры
+    originalCameraType = camera.CameraType
+    originalCameraSubject = camera.CameraSubject
+    
+    -- Устанавливаем камеру в режим Scriptable
+    camera.CameraType = Enum.CameraType.Scriptable
+    
+    -- Создаем соединение для постоянного обновления камеры
+    afkCameraConnection = game:GetService("RunService").RenderStepped:Connect(function()
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        
+        local hrpPos = hrp.Position
+        
+        -- Позиция камеры: сверху и немного сбоку
+        local cameraPos = hrpPos + Vector3.new(0, afkCameraHeight, cameraDistance)
+        
+        -- Смотрим на игрока
+        camera.CFrame = CFrame.lookAt(cameraPos, hrpPos)
+    end)
+    
+    afkCameraEnabled = true
+    
+    Rayfield:Notify({
+        Title = "AFK Camera",
+        Content = "AFK Camera enabled",
+        Duration = 3,
+        Image = 4483362458,
+        Actions = {}
+    })
+end
+
+-- Функция для отключения AFK Camera
+local function disableAFKCamera()
+    if not afkCameraEnabled then return end
+    
+    if afkCameraConnection then
+        afkCameraConnection:Disconnect()
+        afkCameraConnection = nil
+    end
+    
+    -- Восстанавливаем настройки камеры
+    local camera = workspace.CurrentCamera
+    if originalCameraType then
+        camera.CameraType = originalCameraType
+    else
+        camera.CameraType = Enum.CameraType.Custom
+    end
+    
+    if originalCameraSubject then
+        camera.CameraSubject = originalCameraSubject
+    end
+    
+    afkCameraEnabled = false
+    
+    Rayfield:Notify({
+        Title = "AFK Camera",
+        Content = "AFK Camera disabled",
+        Duration = 2,
+        Image = 4483362458,
+        Actions = {}
+    })
+end
+
+-- Кнопка включения AFK Camera
+MiscTab:CreateButton({
+    Name = "Enable AFK Camera",
+    Callback = function()
+        enableAFKCamera()
+    end,
+})
+
+-- Кнопка отключения AFK Camera
+MiscTab:CreateButton({
+    Name = "Disable AFK Camera",
+    Callback = function()
+        disableAFKCamera()
+    end,
+})
+
+-- Слайдер для настройки высоты камеры
+MiscTab:CreateSlider({
+    Name = "Camera Height",
+    Range = {15, 70},
+    Increment = 5,
+    Suffix = " studs",
+    CurrentValue = afkCameraHeight,
+    Flag = "AFKCameraHeight",
+    Callback = function(Value)
+        afkCameraHeight = Value
+    end,
+})
+
+-- Слайдер для настройки расстояния камеры
+MiscTab:CreateSlider({
+    Name = "Camera Distance",
+    Range = {0, 50},
+    Increment = 5,
+    Suffix = " studs",
+    CurrentValue = cameraDistance,
+    Flag = "AFKCameraDistance",
+    Callback = function(Value)
+        cameraDistance = Value
+    end,
+})
+
+-- Автоматическое отключение при смерти
+player.CharacterAdded:Connect(function()
+    if afkCameraEnabled then
+        disableAFKCamera()
+    end
+end)
+
+print("✅ AFK Camera добавлена во вкладку Misc")
+
+-- Дополнительные функции для вкладки Misc
+MiscTab:CreateSection("Other Utilities")
+
+-- Reset Character Button
+MiscTab:CreateButton({
+    Name = "Reset Character",
+    Callback = function()
+        local char = player.Character
+        if char then
+            char:BreakJoints()
+            Rayfield:Notify({
+                Title = "Character Reset",
+                Content = "Персонаж перезагружен",
+                Duration = 2,
+                Image = 4483362458,
+                Actions = {}
+            })
+        end
+    end,
+})
+
+-- Rejoin Game Button
+MiscTab:CreateButton({
+    Name = "Rejoin Game",
+    Callback = function()
+        Rayfield:Notify({
+            Title = "Rejoining",
+            Content = "Перезаход в игру...",
+            Duration = 3,
+            Image = 4483362458,
+            Actions = {}
+        })
+        
+        task.wait(1)
+        
+        local TeleportService = game:GetService("TeleportService")
+        TeleportService:Teleport(game.PlaceId, player)
+    end,
+})
+
+-- Copy Job ID Button
+MiscTab:CreateButton({
+    Name = "Copy Server ID",
+    Callback = function()
+        setclipboard(game.JobId)
+        Rayfield:Notify({
+            Title = "Server ID Copied",
+            Content = "ID сервера скопирован в буфер обмена",
+            Duration = 3,
+            Image = 4483362458,
+            Actions = {}
+        })
+    end,
+})
+
+-- Новая секция для производительности
+MiscTab:CreateSection("Performance Boosters")
+
+-- FPS Booster Variables
+local fpsBoosterEnabled = false
+local originalSettings = {
+    QualityLevel = settings().Rendering.QualityLevel,
+    GlobalShadows = game:GetService("Lighting").GlobalShadows,
+    FogEnd = game:GetService("Lighting").FogEnd,
+    Brightness = game:GetService("Lighting").Brightness,
+    Ambient = game:GetService("Lighting").Ambient,
+    Technology = settings().Rendering.MeshPartDetailLevel
+}
+
+-- Функция для включения FPS Booster
+local function enableFPSBooster()
+    if fpsBoosterEnabled then return end
+    
+    -- Оптимизация графики для повышения FPS
+    settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+    game:GetService("Lighting").GlobalShadows = false
+    game:GetService("Lighting").FogEnd = 999999
+    game:GetService("Lighting").Brightness = 2
+    game:GetService("Lighting").Ambient = Color3.fromRGB(255, 255, 255)
+    settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+    
+    -- Отключение ненужных эффектов в workspace
+    for _, v in pairs(workspace:GetDescendants()) do
+        if v:IsA("ParticleEmitter") or v:IsA("Trail") then
+            v.Enabled = false
+        elseif v:IsA("Decal") and v.Texture ~= "" then
+            v.Transparency = 1
+        end
+    end
+    
+    fpsBoosterEnabled = true
+    
+    Rayfield:Notify({
+        Title = "FPS Booster",
+        Content = "FPS Booster enabled - graphics optimized for performance",
+        Duration = 3,
+        Image = 4483362458,
+        Actions = {}
+    })
+end
+
+-- Функция для отключения FPS Booster
+local function disableFPSBooster()
+    if not fpsBoosterEnabled then return end
+    
+    -- Восстановление оригинальных настроек
+    settings().Rendering.QualityLevel = originalSettings.QualityLevel
+    game:GetService("Lighting").GlobalShadows = originalSettings.GlobalShadows
+    game:GetService("Lighting").FogEnd = originalSettings.FogEnd
+    game:GetService("Lighting").Brightness = originalSettings.Brightness
+    game:GetService("Lighting").Ambient = originalSettings.Ambient
+    settings().Rendering.MeshPartDetailLevel = originalSettings.Technology
+    
+    -- Восстановление эффектов (если нужно, но для простоты пропустим полное восстановление)
+    
+    fpsBoosterEnabled = false
+    
+    Rayfield:Notify({
+        Title = "FPS Booster",
+        Content = "FPS Booster disabled - original graphics restored",
+        Duration = 3,
+        Image = 4483362458,
+        Actions = {}
+    })
+end
+
+-- FPS Booster Toggle
+MiscTab:CreateToggle({
+    Name = "FPS Booster",
+    CurrentValue = false,
+    Flag = "FPSBoosterToggle",
+    Callback = function(Value)
+        if Value then
+            enableFPSBooster()
+        else
+            disableFPSBooster()
+        end
+    end,
+})
+
+print("✅ KutuBimba Misc Tab loaded with Anti AFK!")
+
+-- Player Tab
+local PlayerTab = Window:CreateTab("Player", "user") -- Lucide icon "user"
+
+PlayerTab:CreateSection("Player Modifications")
+
+-- Player Variables
+local flyEnabled = false
+local flySpeed = 100
+local flyMethod = "Velocity"
+local noclipEnabled = false
+local bv, bg = nil, nil
+local noclipConnection = nil
+
+-- Fly Toggle
+local flyToggle = PlayerTab:CreateToggle({
+    Name = "Fly",
+    CurrentValue = false,
+    Flag = "FlyToggle",
+    Callback = function(Value)
+        flyEnabled = Value
+        
+        local char = player.Character
+        if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+        local hrp = char.HumanoidRootPart
+        
+        if Value then
+            if bv then bv:Destroy() end
+            if bg then bg:Destroy() end
+            
+            if flyMethod == "Legacy" then
+                bv = Instance.new("BodyVelocity")
+                bv.MaxForce = Vector3.new(400000,400000,400000)
+                bv.Velocity = Vector3.new(0,0,0)
+                bv.Parent = hrp
+                
+                bg = Instance.new("BodyGyro")
+                bg.MaxTorque = Vector3.new(400000,400000,400000)
+                bg.P = 50000
+                bg.CFrame = hrp.CFrame
+                bg.Parent = hrp
+            end
+        else
+            if bv then bv:Destroy() bv = nil end
+            if bg then bg:Destroy() bg = nil end
+            hrp.Velocity = Vector3.new(0,0,0)
+        end
+    end,
+})
+
+-- NoClip Toggle
+local noclipToggle = PlayerTab:CreateToggle({
+    Name = "NoClip",
+    CurrentValue = false,
+    Flag = "NoClipToggle",
+    Callback = function(Value)
+        noclipEnabled = Value
+        
+        if noclipConnection then 
+            noclipConnection:Disconnect() 
+            noclipConnection = nil 
+        end
+        
+        if Value and player.Character then
+            noclipConnection = RunService.Stepped:Connect(function()
+                for _, part in pairs(player.Character:GetDescendants()) do
+                    if part:IsA("BasePart") then
+                        part.CanCollide = false
+                    end
+                end
+            end)
+        end
+    end,
+})
+
+-- Fly Method Dropdown
+local methodDropdown = PlayerTab:CreateDropdown({
+    Name = "Fly Method",
+    Options = {"Velocity", "Legacy"},
+    CurrentOption = {flyMethod},
+    MultipleOptions = false,
+    Flag = "FlyMethod",
+    Callback = function(Options)
+        flyMethod = Options[1]
+        
+        -- Restart fly if enabled
+        if flyEnabled then
+            flyToggle:Set(false)
+            task.wait(0.1)
+            flyToggle:Set(true)
+        end
+    end,
+})
+
+-- Fly Speed Slider
+local speedSlider = PlayerTab:CreateSlider({
+    Name = "Fly Speed",
+    Range = {10, 200},
+    Increment = 5,
+    Suffix = "",
+    CurrentValue = flySpeed,
+    Flag = "FlySpeed",
+    Callback = function(Value)
+        flySpeed = Value
+    end,
+})
+
+-- Update NoClip when character respawns
+player.CharacterAdded:Connect(function(char)
+    task.wait(0.5)
+    if noclipEnabled and noclipConnection then
+        noclipConnection:Disconnect()
+        noclipConnection = RunService.Stepped:Connect(function()
+            for _, part in pairs(char:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = false
+                end
+            end
+        end)
+    end
+end)
+
+-- Fly Control Loop
+RunService.RenderStepped:Connect(function()
+    if not flyEnabled then return end
+    local char = player.Character
+    if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+    local hrp = char.HumanoidRootPart
+    local cam = workspace.CurrentCamera
+    local UIS = game:GetService("UserInputService")
+    
+    local move = Vector3.new(0,0,0)
+    if UIS:IsKeyDown(Enum.KeyCode.W) then move += cam.CFrame.LookVector end
+    if UIS:IsKeyDown(Enum.KeyCode.S) then move -= cam.CFrame.LookVector end
+    if UIS:IsKeyDown(Enum.KeyCode.A) then move -= cam.CFrame.RightVector end
+    if UIS:IsKeyDown(Enum.KeyCode.D) then move += cam.CFrame.RightVector end
+    if UIS:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.new(0,1,0) end
+    if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.new(0,1,0) end
+    
+    if move.Magnitude > 0 then
+        move = move.Unit * flySpeed
+    end
+    
+    if flyMethod == "Velocity" then
+        hrp.Velocity = move
+    elseif flyMethod == "Legacy" and bv and bg then
+        bv.Velocity = move
+        bg.CFrame = cam.CFrame
+    end
+end)
+
+PlayerTab:CreateSection("DASH Settings")
+
+-- Infinity Dash Variables
+local infDashEnabled = false
+local infDashKey = Enum.KeyCode.LeftAlt
+local infDashCooldown = 0.5
+local infDashPower = 50
+local infDashConnection = nil
+local lastInfDashTime = 0
+
+-- Функция для получения направления даша (взята из оригинального скрипта)
+local function Get_Stroke()
+    StrokeDir = 180
+    local Anim = "6926086304"
+      
+    if (game:GetService("UserInputService"):IsKeyDown(Enum.KeyCode.A)) then
+        StrokeDir = 90
+        Anim = "6926086567"
+    end
+      
+    if (game:GetService("UserInputService"):IsKeyDown(Enum.KeyCode.D)) and StrokeDir == 180 then
+        StrokeDir = -90
+        Anim = "6926086883"
+    end
+      
+    if (game:GetService("UserInputService"):IsKeyDown(Enum.KeyCode.W)) and StrokeDir == 180 then
+        StrokeDir = 0
+        Anim = "6926086032"
+    end
+      
+    return StrokeDir, Anim
+end
+
+-- Infinity Dash Toggle
+PlayerTab:CreateToggle({
+    Name = "Infinity Dash",
+    CurrentValue = false,
+    Flag = "InfinityDashToggle",
+    Callback = function(Value)
+        infDashEnabled = Value
+        
+        if Value then
+            -- Подключить InputBegan
+            infDashConnection = game:GetService("UserInputService").InputBegan:Connect(function(Input, GameProcessed)
+                if GameProcessed then return end
+                
+                if Input.KeyCode == infDashKey and (tick() - lastInfDashTime) >= infDashCooldown then
+                    lastInfDashTime = tick()
+                    
+                    local char = player.Character
+                    if not char then return end
+                    
+                    local humanoid = char:FindFirstChild("Humanoid")
+                    local humanoidRootPart = char:FindFirstChild("HumanoidRootPart")
+                    
+                    if not humanoid or not humanoidRootPart then return end
+                    
+                    -- Получить направление и анимацию
+                    local Dir, Anim_ = Get_Stroke()
+                    local Anim = Instance.new("Animation", workspace)
+                    Anim.Name = "Dash_Xenon"
+                    Anim.AnimationId = "rbxassetid://" .. Anim_
+                    
+                    -- Проиграть анимацию
+                    local AnimTrack = humanoid:LoadAnimation(Anim)
+                    AnimTrack:Play()
+                    
+                    -- Создать BodyVelocity для даша
+                    local DashVelocity = Instance.new("BodyVelocity", humanoidRootPart)
+                    DashVelocity.Name = "DashVelocity"
+                    DashVelocity.Velocity = (humanoidRootPart.CFrame * CFrame.Angles(0, math.rad(Dir), 0)).lookVector * infDashPower
+                    DashVelocity.MaxForce = Vector3.new(55555, 1000, 55555)
+                    
+                    -- Автоматически удалить через 0.25 секунд
+                    game:GetService("Debris"):AddItem(DashVelocity, 0.25)
+                end
+            end)
+            
+            Rayfield:Notify({
+                Title = "Infinity Dash",
+                Content = "Enabled! Use " .. tostring(infDashKey) .. " to dash",
+                Duration = 3,
+                Image = 4483362458,
+                Actions = {}
+            })
+        else
+            -- Отключить
+            if infDashConnection then
+                infDashConnection:Disconnect()
+                infDashConnection = nil
+            end
+            
+            -- Удалить все оставшиеся DashVelocity
+            local char = player.Character
+            if char then
+                for _, child in ipairs(char:GetDescendants()) do
+                    if child.Name == "DashVelocity" then
+                        child:Destroy()
+                    end
+                end
+            end
+        end
+    end,
+})
+
+-- Dash Key Dropdown
+PlayerTab:CreateDropdown({
+    Name = "Dash Key",
+    Options = {"LeftAlt", "RightAlt", "LeftControl", "RightControl", "LeftShift", "RightShift", "Space"},
+    CurrentOption = {"LeftAlt"},
+    MultipleOptions = false,
+    Flag = "DashKey",
+    Callback = function(Options)
+        infDashKey = Enum.KeyCode[Options[1]]
+        
+        if infDashEnabled then
+            Rayfield:Notify({
+                Title = "Dash Key Changed",
+                Content = "New dash key: " .. Options[1],
+                Duration = 3,
+                Image = 4483362458,
+                Actions = {}
+            })
+        end
+    end,
+})
+
+-- Dash Power Slider
+PlayerTab:CreateSlider({
+    Name = "Dash Power",
+    Range = {20, 200},
+    Increment = 5,
+    Suffix = "",
+    CurrentValue = infDashPower,
+    Flag = "DashPowerSlider",
+    Callback = function(Value)
+        infDashPower = Value
+    end,
+})
+
+-- Dash Cooldown Slider
+PlayerTab:CreateSlider({
+    Name = "Dash Cooldown",
+    Range = {0.1, 2},
+    Increment = 0.1,
+    Suffix = " seconds",
+    CurrentValue = infDashCooldown,
+    Flag = "DashCooldownSlider",
+    Callback = function(Value)
+        infDashCooldown = Value
+    end,
+})
+
+-- Info about Dash
+PlayerTab:CreateParagraph({
+    Title = "Infinity Dash Info",
+    Content = "Hold WASD to change dash direction\n• W = Forward\n• A = Left\n• S = Backward\n• D = Right\nDefault: Backward dash"
+})
+
+-- Clean up when character changes
+player.CharacterAdded:Connect(function(char)
+    if infDashEnabled then
+        -- Переподключить при респавне
+        if infDashConnection then
+            infDashConnection:Disconnect()
+        end
+        
+        task.wait(0.5) -- Подождать загрузки персонажа
+        infDashConnection = game:GetService("UserInputService").InputBegan:Connect(function(Input, GameProcessed)
+            if GameProcessed then return end
+            
+            if Input.KeyCode == infDashKey and (tick() - lastInfDashTime) >= infDashCooldown then
+                lastInfDashTime = tick()
+                
+                local humanoid = char:FindFirstChild("Humanoid")
+                local humanoidRootPart = char:FindFirstChild("HumanoidRootPart")
+                
+                if not humanoid or not humanoidRootPart then return end
+                
+                local Dir, Anim_ = Get_Stroke()
+                local Anim = Instance.new("Animation", workspace)
+                Anim.Name = "Dash_Xenon"
+                Anim.AnimationId = "rbxassetid://" .. Anim_
+                
+                local AnimTrack = humanoid:LoadAnimation(Anim)
+                AnimTrack:Play()
+                
+                local DashVelocity = Instance.new("BodyVelocity", humanoidRootPart)
+                DashVelocity.Name = "DashVelocity"
+                DashVelocity.Velocity = (humanoidRootPart.CFrame * CFrame.Angles(0, math.rad(Dir), 0)).lookVector * infDashPower
+                DashVelocity.MaxForce = Vector3.new(55555, 1000, 55555)
+                
+                game:GetService("Debris"):AddItem(DashVelocity, 0.25)
+            end
+        end)
+    end
+end)
+
+print("✅ KutuBimba Player Tab loaded")
+
+-- AutoBuying Tab
+local AutoBuyingTab = Window:CreateTab("AutoBuying", "credit-card") -- Lucide icon "credit-card"
+
+AutoBuyingTab:CreateSection("Auto Buying Settings")
+
+-- AutoBuying Variables
+local autoBuyEnabled = false
+local autoBuyLoop = nil
+
+-- Function to parse money value
+local function parseMoney(moneyValue)
+    return tonumber(moneyValue) or 0
+end
+
+-- Function to check and buy Lucky Arrow
+local function checkAndBuyLuckyArrow()
+    local char = player.Character
+    if not char then return end
+    local remoteEvent = char:FindFirstChild("RemoteEvent")
+    if not remoteEvent then return end
+    local money = player:FindFirstChild("PlayerStats") and player.PlayerStats:FindFirstChild("Money")
+    if not money then return end
+    local moneyValue = money.Value
+    if parseMoney(moneyValue) >= 75000 then
+        print("Buying Lucky Arrow...")
+        pcall(function()
+            remoteEvent:FireServer("PurchaseShopItem", {
+                ItemName = "1x Lucky Arrow"
+            }, 1, 2)
+        end)
+    end
+end
+
+-- Auto Buy Lucky Arrow Toggle
+AutoBuyingTab:CreateToggle({
+    Name = "Auto Buy Lucky Arrow (75k+)",
+    CurrentValue = false,
+    Flag = "AutoBuyLuckyArrowToggle",
+    Callback = function(Value)
+        autoBuyEnabled = Value
+        
+        if autoBuyEnabled then
+            -- Start auto buy loop
+            autoBuyLoop = task.spawn(function()
+                while autoBuyEnabled do
+                    pcall(checkAndBuyLuckyArrow)
+                    task.wait(8) -- Check every 8 seconds
+                end
+            end)
+            print("[AutoBuying] Авто-покупка Lucky Arrow включена")
+        else
+            -- Stop auto buy loop
+            if autoBuyLoop then
+                task.cancel(autoBuyLoop)
+                autoBuyLoop = nil
+            end
+            print("[AutoBuying] Авто-покупка Lucky Arrow выключена")
+        end
+    end,
+})
+
+AutoBuyingTab:CreateSection("Manual Buy Buttons")
+
+-- Function to create buy button
+local function createBuyButton(name, price, action)
+    AutoBuyingTab:CreateButton({
+        Name = name .. " (" .. price .. ")",
+        Callback = function()
+            local char = player.Character
+            if not char then return end
+            local remoteEvent = char:FindFirstChild("RemoteEvent")
+            if not remoteEvent then return end
+            pcall(function()
+                remoteEvent:FireServer(unpack(action))
+            end)
+            Rayfield:Notify({
+                Title = "Purchase",
+                Content = "Attempting to buy " .. name,
+                Duration = 3,
+                Image = 4483362458,
+                Actions = {}
+            })
+        end,
+    })
+end
+
+-- Create manual buy buttons
+createBuyButton("Mysterious Bow", "500", {"EndDialogue", {NPC = "Mysterious Bow Seller", Dialogue = "Dialogue4", Option = "Option1"}})
+createBuyButton("Pizza", "50", {"EndDialogue", {NPC = "Pizza", Option = "Option1", Dialogue = "Dialogue2"}, 1, 2})
+createBuyButton("Tea", "50", {"EndDialogue", {NPC = "Cafe", Option = "Option1", Dialogue = "Dialogue2"}, 1, 2})
+createBuyButton("Rokakaka", "1,750", {"PurchaseShopItem", {ItemName = "1x Rokakaka"}, 1, 2})
+createBuyButton("Mysterious Arrow", "500", {"PurchaseShopItem", {ItemName = "1x Mysterious Arrow"}, 1, 2})
+createBuyButton("DIO's Diary", "5,000", {"PurchaseShopItem", {ItemName = "1x DIO's Diary"}, 1, 2})
+createBuyButton("Rib Cage", "2,250", {"PurchaseShopItem", {ItemName = "1x Rib Cage of the Saint's Corpse"}, 1, 2})
+createBuyButton("Left Arm", "10,000", {"PurchaseShopItem", {ItemName = "1x Left Arm of The Saint's Corpse"}, 1, 2})
+createBuyButton("Pelvis", "30,000", {"PurchaseShopItem", {ItemName = "1x Pelvis of The Saint's Corpse"}, 1, 2})
+createBuyButton("Heart", "30,000", {"PurchaseShopItem", {ItemName = "1x Heart of The Saint's Corpse"}, 1, 2})
+createBuyButton("Pure Rokakaka", "2,500", {"PurchaseShopItem", {ItemName = "1x Pure Rokakaka"}, 1, 2})
+createBuyButton("Left Arm of the Saint's Corpse", "15,000", {"PurchaseShopItem", {ItemName = "Left Arm of the Saint's Corpse"}, 1, 2})
+
+print("✅ KutuBimba AutoBuying Tab loaded — you can buy Lucky Arrows enjoy my script)! (P.S. KutuBimba)")
+
+-- Trolling Tab
+local TrollingTab = Window:CreateTab("Trolling", "smile") -- Lucide icon "smile"
+
+TrollingTab:CreateSection("Stand Sticker Trolling")
+
+-- Stand Sticker Variables
+local BACK_DISTANCE = 2
+local BACK_HEIGHT = 0.5
+local PLAYER_HEIGHT = 20
+local ALIGN_RESPONSIVENESS = 250
+local ALIGN_MAX_FORCE = 1e7
+local CHECK_SCAN_INTERVAL = 1.0
+local SMOOTH_FALLBACK_ALPHA = 0.85
+
+local stickerEnabled = false
+local stickerTargetName = ""
+local stickerMethod = "normal"
+local viewingStand = false
+local noclipEnabled = false
+
+-- Services
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local StarterGui = game:GetService("StarterGui")
+local camera = workspace.CurrentCamera
+local player = Players.LocalPlayer
+
+-- Internal variables
+local modelCache = {}
+local activeAligns = {}
+local currentTargetForEntity = {}
+local originalCollides = {}
+local noclipConn = nil
+
+-- Function to find closest player/NPC by name
+local function findClosestByName(name)
+    if not name or name == "" then return nil end
+    local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+    
+    local rootPos = root.Position
+    local lower = name:lower()
+    local closest, minD = nil, math.huge
+    
+    -- Check players first
+    for _, pl in ipairs(Players:GetPlayers()) do
+        if pl ~= player and pl.Character and pl.Character:FindFirstChild("HumanoidRootPart") then
+            local match = false
+            if pl.Name:lower():find(lower) then match = true end
+            if pl.DisplayName and pl.DisplayName:lower():find(lower) then match = true end
+            
+            if match then
+                local hrp = pl.Character:FindFirstChild("HumanoidRootPart")
+                local hum = pl.Character:FindFirstChild("Humanoid")
+                if hrp and hum and hum.Health > 0 then
+                    local d = (hrp.Position - rootPos).Magnitude
+                    if d < minD then 
+                        minD, closest = d, pl.Character 
+                    end
+                end
+            end
+        end
+    end
+    
+    -- Check NPCs
+    for _, model in ipairs(modelCache) do
+        if model and model.Parent and model ~= player.Character then
+            if model.Name:lower():find(lower) then
+                local hrp = model:FindFirstChild("HumanoidRootPart")
+                local hum = model:FindFirstChild("Humanoid")
+                if hrp and hum and hum.Health > 0 then
+                    local d = (hrp.Position - rootPos).Magnitude
+                    if d < minD then 
+                        minD, closest = d, model 
+                    end
+                end
+            end
+        end
+    end
+    
+    return closest
+end
+
+-- Function to get player's stand
+local function getStand()
+    local ch = player.Character
+    if not ch then return nil end
+    
+    for _, child in ipairs(ch:GetChildren()) do
+        if child:IsA("Model") and child:FindFirstChild("HumanoidRootPart") and child ~= ch then
+            return child
+        end
+    end
+    return nil
+end
+
+-- Cleanup align for entity
+local function cleanupAlignFor(entity)
+    if not entity then return end
+    
+    local hrp = entity:FindFirstChild("HumanoidRootPart")
+    if hrp then
+        for _, c in ipairs(hrp:GetChildren()) do
+            if tostring(c.Name):match("^Stick_") then
+                c:Destroy()
+            end
+        end
+    end
+    
+    activeAligns[entity] = nil
+    currentTargetForEntity[entity] = nil
+end
+
+-- Create aligns for entity
+local function createAlignsFor(entity, targetHRP, stickMode)
+    if not entity or not targetHRP then return nil end
+    
+    cleanupAlignFor(entity)
+    
+    local hrp = entity:FindFirstChild("HumanoidRootPart")
+    if not hrp then
+        hrp = entity:FindFirstChild("Torso") or entity:FindFirstChild("UpperTorso")
+    end
+    
+    if not hrp then
+        local ok
+        ok, hrp = pcall(function() return entity:WaitForChild("HumanoidRootPart", 0.5) end)
+        if not ok then hrp = nil end
+    end
+    
+    if not hrp then return nil end
+    
+    local offset = Vector3.new(0,0,0)
+    if stickMode == "back" then
+        offset = Vector3.new(0, BACK_HEIGHT, -BACK_DISTANCE)
+    end
+    
+    local attA = Instance.new("Attachment")
+    attA.Name = "Stick_AttA"
+    attA.Parent = hrp
+    attA.Position = Vector3.new(0,0,0)
+    
+    local attB = Instance.new("Attachment")
+    attB.Name = "Stick_AttB"
+    attB.Parent = targetHRP
+    attB.Position = offset
+    
+    local alignPos = Instance.new("AlignPosition")
+    alignPos.Name = "Stick_AlignPos"
+    alignPos.Attachment0 = attA
+    alignPos.Attachment1 = attB
+    alignPos.MaxForce = ALIGN_MAX_FORCE
+    alignPos.Responsiveness = ALIGN_RESPONSIVENESS
+    alignPos.RigidityEnabled = false
+    alignPos.Parent = hrp
+    
+    local alignOri = Instance.new("AlignOrientation")
+    alignOri.Name = "Stick_AlignOri"
+    alignOri.Attachment0 = attA
+    alignOri.Attachment1 = attB
+    alignOri.MaxTorque = ALIGN_MAX_FORCE
+    alignOri.Responsiveness = ALIGN_RESPONSIVENESS
+    alignOri.Parent = hrp
+    
+    activeAligns[entity] = {
+        attA = attA, 
+        attB = attB, 
+        alignPos = alignPos, 
+        alignOri = alignOri, 
+        stickMode = stickMode
+    }
+    currentTargetForEntity[entity] = targetHRP
+    
+    return activeAligns[entity]
+end
+
+-- Smooth fallback function
+local function smoothFallback(entity, targetHRP, stickMode, isAlive)
+    local hrp = entity and entity:FindFirstChild("HumanoidRootPart")
+    if not hrp or not targetHRP then return end
+    
+    local desiredPos
+    if stickMode == "back" then
+        desiredPos = targetHRP.Position - targetHRP.CFrame.LookVector * BACK_DISTANCE + Vector3.new(0, BACK_HEIGHT, 0)
+    elseif stickMode == "up" then
+        local height = isAlive and -PLAYER_HEIGHT or PLAYER_HEIGHT
+        desiredPos = targetHRP.Position + Vector3.new(0, height, 0)
+    else
+        return
+    end
+    
+    local look = -Vector3.new(targetHRP.CFrame.LookVector.X, 0, targetHRP.CFrame.LookVector.Z).Unit
+    local yaw = math.atan2(look.X, look.Z)
+    local desiredCFrame = CFrame.new(desiredPos) * CFrame.Angles(0, yaw, 0)
+    hrp.CFrame = hrp.CFrame:Lerp(desiredCFrame, SMOOTH_FALLBACK_ALPHA)
+end
+
+-- NoClip functions
+local function enforceNoclipForCharacter(char)
+    if not char then return end
+    
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            originalCollides[part] = part.CanCollide
+            part.CanCollide = false
+        end
+    end
+end
+
+local function enableNoclip()
+    if noclipEnabled then return end
+    
+    local char = player.Character
+    if not char or not char.Parent then
+        noclipEnabled = true
+        return
+    end
+    
+    originalCollides = {}
+    enforceNoclipForCharacter(char)
+    
+    if noclipConn then 
+        noclipConn:Disconnect() 
+        noclipConn = nil 
+    end
+    
+    noclipConn = RunService.Stepped:Connect(function()
+        local c = player.Character
+        if not c then return end
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then
+                if p.CanCollide then p.CanCollide = false end
+            end
+        end
+    end)
+    
+    noclipEnabled = true
+end
+
+local function disableNoclip()
+    if not noclipEnabled then return end
+    
+    if noclipConn then 
+        noclipConn:Disconnect() 
+        noclipConn = nil 
+    end
+    
+    for part, val in pairs(originalCollides) do
+        if part and part.Parent and part:IsA("BasePart") then
+            pcall(function() part.CanCollide = val end)
+        end
+    end
+    
+    originalCollides = {}
+    noclipEnabled = false
+end
+
+-- View Stand functions
+local orbit = {
+    yaw = 0,
+    pitch = 0,
+    radius = 8,
+    minRadius = 2,
+    maxRadius = 60,
+    sensitivity = 0.0035,
+    pitchMin = -math.pi/2 + 0.1,
+    pitchMax = math.pi/2 - 0.1,
+    dragging = false,
+    inputChangedConn = nil,
+    inputBeganConn = nil,
+    inputEndedConn = nil,
+    renderConn = nil
+}
+
+local function enableOrbitCamera(stand)
+    if not stand or not stand:FindFirstChild("HumanoidRootPart") then
+        Rayfield:Notify({
+            Title = "View Stand Error",
+            Content = "Can't view: stand missing HRP.",
+            Duration = 3,
+            Image = 4483362458,
+            Actions = {}
+        })
+        return
+    end
+    
+    viewingStand = true
+    local prevCameraSubject = camera.CameraSubject
+    local prevCameraType = camera.CameraType
+    
+    local standPos = stand.HumanoidRootPart.Position
+    local camCF = camera.CFrame
+    local toStand = (camCF.Position - standPos)
+    orbit.radius = math.clamp(toStand.Magnitude, orbit.minRadius, orbit.maxRadius)
+    
+    local dir = toStand.Unit
+    local pitch = math.asin(math.clamp(dir.Y, -1, 1)) * -1
+    local yaw = math.atan2(dir.X, dir.Z)
+    orbit.yaw = yaw
+    orbit.pitch = pitch
+    
+    camera.CameraType = Enum.CameraType.Scriptable
+    
+    orbit.inputBeganConn = UserInputService.InputBegan:Connect(function(input, processed)
+        if processed then return end
+        if input.UserInputType == Enum.UserInputType.MouseButton2 then
+            orbit.dragging = true
+            UserInputService.MouseIconEnabled = false
+        end
+    end)
+    
+    orbit.inputEndedConn = UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton2 then
+            orbit.dragging = false
+            UserInputService.MouseIconEnabled = true
+        end
+    end)
+    
+    orbit.inputChangedConn = UserInputService.InputChanged:Connect(function(input, processed)
+        if input.UserInputType == Enum.UserInputType.MouseMovement and orbit.dragging then
+            orbit.yaw = orbit.yaw - input.Delta.X * orbit.sensitivity
+            orbit.pitch = math.clamp(orbit.pitch - input.Delta.Y * orbit.sensitivity, orbit.pitchMin, pitchMax)
+        elseif input.UserInputType == Enum.UserInputType.MouseWheel then
+            orbit.radius = math.clamp(orbit.radius - input.Position.Z, orbit.minRadius, orbit.maxRadius)
+        end
+    end)
+    
+    orbit.renderConn = RunService.RenderStepped:Connect(function()
+        if not viewingStand then return end
+        local hrp = stand:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        
+        local standPos = hrp.Position
+        local rot = CFrame.Angles(orbit.pitch, orbit.yaw, 0)
+        local offset = rot:VectorToWorldSpace(Vector3.new(0, 0, orbit.radius))
+        local camPos = standPos + offset
+        camera.CFrame = CFrame.new(camPos, standPos)
+    end)
+    
+    Rayfield:Notify({
+        Title = "View Stand",
+        Content = "iew your stand",
+        Duration = 4,
+        Image = 4483362458,
+        Actions = {}
+    })
+end
+
+local function disableOrbitCamera()
+    viewingStand = false
+    
+    if orbit.inputChangedConn then 
+        orbit.inputChangedConn:Disconnect() 
+        orbit.inputChangedConn = nil 
+    end
+    if orbit.inputBeganConn then 
+        orbit.inputBeganConn:Disconnect() 
+        orbit.inputBeganConn = nil 
+    end
+    if orbit.inputEndedConn then 
+        orbit.inputEndedConn:Disconnect() 
+        orbit.inputEndedConn = nil 
+    end
+    if orbit.renderConn then 
+        orbit.renderConn:Disconnect() 
+        orbit.renderConn = nil 
+    end
+    
+    pcall(function()
+        camera.CameraType = Enum.CameraType.Custom
+    end)
+    
+    UserInputService.MouseIconEnabled = true
+end
+
+-- Rebuild model cache
+local function rebuildModelCache()
+    modelCache = {}
+    
+    for _, child in ipairs(workspace:GetChildren()) do
+        if child:IsA("Model") and child:FindFirstChild("Humanoid") and child:FindFirstChild("HumanoidRootPart") then
+            table.insert(modelCache, child)
+        else
+            for _, c2 in ipairs(child:GetChildren()) do
+                if c2:IsA("Model") and c2:FindFirstChild("Humanoid") and c2:FindFirstChild("HumanoidRootPart") then
+                    table.insert(modelCache, c2)
+                end
+            end
+        end
+    end
+    
+    for _, pl in ipairs(Players:GetPlayers()) do
+        if pl ~= player and pl.Character then
+            local ch = pl.Character
+            if ch:FindFirstChild("Humanoid") and ch:FindFirstChild("HumanoidRootPart") then
+                table.insert(modelCache, ch)
+            end
+        end
+    end
+end
+
+-- UI Elements for Trolling Tab
+TrollingTab:CreateSection("Stand Sticker Settings")
+
+-- Target Name Input
+local targetInput = TrollingTab:CreateInput({
+    Name = "Target Name",
+    PlaceholderText = "Enter Player/NPC Name",
+    RemoveTextAfterFocusLost = false,
+    Callback = function(Text)
+        stickerTargetName = Text
+    end,
+})
+
+-- Sticker Toggle
+local stickerToggle = TrollingTab:CreateToggle({
+    Name = "Stand Sticker",
+    CurrentValue = false,
+    Flag = "StickerToggle",
+    Callback = function(Value)
+        stickerEnabled = Value
+        
+        if stickerEnabled then
+            Rayfield:Notify({
+                Title = "Sticker Enabled",
+                Content = "Sticker enabled for: " .. (stickerTargetName ~= "" and stickerTargetName or "No target set"),
+                Duration = 3,
+                Image = 4483362458,
+                Actions = {}
+            })
+            
+            if stickerMethod == "up" then
+                enableNoclip()
+            end
+        else
+            -- Cleanup everything
+            for entity, _ in pairs(activeAligns) do 
+                cleanupAlignFor(entity) 
+            end
+            disableNoclip()
+            
+            Rayfield:Notify({
+                Title = "Sticker Disabled",
+                Content = "Sticker disabled",
+                Duration = 3,
+                Image = 4483362458,
+                Actions = {}
+            })
+        end
+    end,
+})
+
+-- View Stand Toggle
+local viewStandToggle = TrollingTab:CreateToggle({
+    Name = "View Stand",
+    CurrentValue = false,
+    Flag = "ViewStandToggle",
+    Callback = function(Value)
+        if Value then
+            local stand = getStand()
+            if not stand then
+                Rayfield:Notify({
+                    Title = "View Stand Error",
+                    Content = "You should equip your stand",
+                    Duration = 4,
+                    Image = 4483362458,
+                    Actions = {}
+                })
+                viewStandToggle:Set(false)
+                return
+            end
+            enableOrbitCamera(stand)
+        else
+            disableOrbitCamera()
+        end
+    end,
+})
+
+-- Method Dropdown
+local methodDropdown = TrollingTab:CreateDropdown({
+    Name = "Sticker Method",
+    Options = {"normal", "up"},
+    CurrentOption = {stickerMethod},
+    MultipleOptions = false,
+    Flag = "StickerMethod",
+    Callback = function(Options)
+        stickerMethod = Options[1]
+        
+        Rayfield:Notify({
+            Title = "Method Changed",
+            Content = "Method changed to: " .. stickerMethod,
+            Duration = 3,
+            Image = 4483362458,
+            Actions = {}
+        })
+        
+        if stickerEnabled then
+            for entity, _ in pairs(activeAligns) do 
+                cleanupAlignFor(entity) 
+            end
+            
+            if stickerMethod ~= "up" then
+                disableNoclip()
+            end
+        end
+    end,
+})
+
+TrollingTab:CreateSection("Settings")
+
+-- Back Distance Slider
+local backDistSlider = TrollingTab:CreateSlider({
+    Name = "Back Distance",
+    Range = {0, 10},
+    Increment = 0.5,
+    Suffix = "",
+    CurrentValue = BACK_DISTANCE,
+    Flag = "BackDistanceSlider",
+    Callback = function(Value)
+        BACK_DISTANCE = Value
+    end,
+})
+
+-- Back Height Slider
+local backHeightSlider = TrollingTab:CreateSlider({
+    Name = "Back Height",
+    Range = {-5, 5},
+    Increment = 0.1,
+    Suffix = "",
+    CurrentValue = BACK_HEIGHT,
+    Flag = "BackHeightSlider",
+    Callback = function(Value)
+        BACK_HEIGHT = Value
+    end,
+})
+
+-- Player Height Slider
+local playerHeightSlider = TrollingTab:CreateSlider({
+    Name = "Player Height",
+    Range = {5, 50},
+    Increment = 1,
+    Suffix = "",
+    CurrentValue = PLAYER_HEIGHT,
+    Flag = "PlayerHeightSlider",
+    Callback = function(Value)
+        PLAYER_HEIGHT = Value
+    end,
+})
+
+-- Main loop for sticker functionality
+task.spawn(function()
+    local scanTimer = 0
+    
+    while true do
+        task.wait()
+        scanTimer = scanTimer + task.wait()
+        
+        if scanTimer >= CHECK_SCAN_INTERVAL then
+            rebuildModelCache()
+            scanTimer = 0
+        end
+        
+        -- Handle viewing
+        if viewingStand then
+            local stand = getStand()
+            if not stand or not stand.Parent or not stand:FindFirstChild("HumanoidRootPart") then
+                disableOrbitCamera()
+                viewStandToggle:Set(false)
+            end
+        end
+        
+        -- Handle sticker
+        if not stickerEnabled then 
+            if noclipEnabled and stickerMethod ~= "up" then
+                disableNoclip()
+            end
+            continue 
+        end
+        
+        local name = stickerTargetName
+        if not name or name == "" then 
+            continue 
+        end
+        
+        local stand = getStand()
+        if not stand then
+            continue
+        end
+        
+        local target = findClosestByName(name)
+        if not target then
+            for entity, _ in pairs(activeAligns) do 
+                cleanupAlignFor(entity) 
+            end
+            if stickerMethod == "up" then 
+                enableNoclip() 
+            else 
+                disableNoclip() 
+            end
+            continue
+        end
+        
+        local targetHRP = target:FindFirstChild("HumanoidRootPart")
+        local targetHum = target:FindFirstChild("Humanoid")
+        local isAlive = targetHum and targetHum.Health > 0
+        
+        if not targetHRP or not targetHum then
+            for entity, _ in pairs(activeAligns) do 
+                cleanupAlignFor(entity) 
+            end
+            if stickerMethod == "up" then 
+                enableNoclip() 
+            else 
+                disableNoclip() 
+            end
+            continue
+        end
+        
+        local myChar = player.Character
+        
+        -- Apply align to stand
+        if stand and currentTargetForEntity[stand] ~= targetHRP then
+            local ok, res = pcall(createAlignsFor, stand, targetHRP, "back")
+            if not ok or not res then
+                cleanupAlignFor(stand)
+            end
+        end
+        
+        -- Apply align to player if method is "up"
+        if stickerMethod == "up" then
+            if myChar and currentTargetForEntity[myChar] ~= targetHRP then
+                local ok, res = pcall(createAlignsFor, myChar, targetHRP, "up")
+                if not ok or not res then
+                    cleanupAlignFor(myChar)
+                end
+            end
+        else
+            cleanupAlignFor(myChar)
+            disableNoclip()
+        end
+        
+        -- Update align positions
+        for entity, alignData in pairs(activeAligns) do
+            if alignData and alignData.attB and alignData.attB.Parent == targetHRP then
+                local desiredWorldPos
+                if alignData.stickMode == "back" then
+                    desiredWorldPos = targetHRP.Position - targetHRP.CFrame.LookVector * BACK_DISTANCE + Vector3.new(0, BACK_HEIGHT, 0)
+                elseif alignData.stickMode == "up" then
+                    local height = isAlive and -PLAYER_HEIGHT or PLAYER_HEIGHT
+                    desiredWorldPos = targetHRP.Position + Vector3.new(0, height, 0)
+                end
+                
+                if desiredWorldPos then
+                    local localPos = targetHRP.CFrame:PointToObjectSpace(desiredWorldPos)
+                    alignData.attB.Position = localPos
+                end
+            else
+                pcall(smoothFallback, entity, targetHRP, alignData.stickMode, isAlive)
+            end
+        end
+        
+        -- Handle noclip
+        if stickerMethod == "up" and isAlive then
+            enableNoclip()
+        elseif stickerMethod ~= "up" then
+            disableNoclip()
+        end
+    end
+end)
+
+-- Cleanup on character removal
+player.CharacterRemoving:Connect(function()
+    for entity, _ in pairs(activeAligns) do 
+        cleanupAlignFor(entity) 
+    end
+    if viewingStand then 
+        disableOrbitCamera()
+        viewStandToggle:Set(false)
+    end
+end)
+
+-- Handle character respawn with noclip
+player.CharacterAdded:Connect(function(ch)
+    if noclipEnabled then
+        task.wait(0.5)
+        local hrp = ch:WaitForChild("HumanoidRootPart", 5)
+        if hrp then
+            pcall(enableNoclip)
+        end
+    end
+end)
+
+print("✅ KutuBimba Trolling Tab loaded — Stand Sticker system added!")
+
+TrollingTab:CreateSection("Stand Pilot (Advanced)")
+
+-- Advanced Stand Pilot Variables
+local advancedPilotEnabled = false
+local advancedPilotLoop = nil
+local advancedPilotSpeed = 50
+local advancedFollowDistance = 5
+local advancedPilotTarget = nil
+local advancedIsInStandMode = false
+local lastPilotDown = 45
+local pilotJitterEffect = false
+local pilotRotation = nil
+
+-- Безопасная функция управления стендом
+local function advancedControlStand(deltaTime)
+    if not advancedPilotEnabled or not player.Character then return end
+    
+    local stand = player.Character:FindFirstChild("StandMorph")
+    if not stand or not stand.PrimaryPart then return end
+    
+    local hrp = stand.PrimaryPart
+    local cam = workspace.CurrentCamera
+    local UIS = game:GetService("UserInputService")
+    
+    -- Проверка фокуса текстового поля
+    local textBoxFocused = false
+    if UIS:GetFocusedTextBox() then
+        textBoxFocused = true
+    end
+    
+    local moveDirection = Vector3.new(0, 0, 0)
+    
+    if not textBoxFocused then
+        if UIS:IsKeyDown(Enum.KeyCode.W) then
+            moveDirection = moveDirection + Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+        end
+        if UIS:IsKeyDown(Enum.KeyCode.S) then
+            moveDirection = moveDirection - Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+        end
+        if UIS:IsKeyDown(Enum.KeyCode.D) then
+            moveDirection = moveDirection + Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z)
+        end
+        if UIS:IsKeyDown(Enum.KeyCode.A) then
+            moveDirection = moveDirection - Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z)
+        end
+    end
+    
+    -- Следование за целью
+    if advancedPilotTarget and advancedPilotTarget.Parent then
+        local targetVelocity = advancedPilotTarget.PrimaryPart.AssemblyLinearVelocity
+        local offset = Vector3.new(0, 0, 0)
+        
+        if targetVelocity.Magnitude > 0 then
+            offset = targetVelocity.Unit * 4
+        end
+        
+        hrp.CFrame = CFrame.new(advancedPilotTarget.PrimaryPart.Position + offset)
+    else
+        -- Обычное управление
+        if moveDirection.Magnitude > 0 then
+            local direction = moveDirection.Unit
+            local rotation = CFrame.lookAt(Vector3.new(0, 0, 0), direction)
+            pilotRotation = rotation
+            
+            hrp.CFrame = CFrame.new(hrp.Position + direction * advancedPilotSpeed * deltaTime) * rotation
+        end
+        
+        -- Jitter эффект
+        if pilotJitterEffect then
+            local jitterX = math.random(-15, 15)
+            local jitterZ = math.random(-15, 15)
+            hrp.Position = hrp.Position + Vector3.new(jitterX, 0, jitterZ)
+        end
+    end
+    
+    -- Обновление положения персонажа относительно стенда
+    if player.Character:FindFirstChild("HumanoidRootPart") then
+        local characterHRP = player.Character.HumanoidRootPart
+        local standHRP = stand:FindFirstChild("HumanoidRootPart")
+        
+        if standHRP then
+            local offsetHeight = 45
+            if pilotJitterEffect then offsetHeight = 35 end
+            
+            local offset = Vector3.new(0, offsetHeight, 0)
+            if lastPilotDown ~= 0 then
+                offset = Vector3.new(0, lastPilotDown, 0)
+            end
+            
+            characterHRP.CFrame = standHRP.CFrame - offset
+            characterHRP.Velocity = Vector3.new(0, 0, 0)
+        end
+    end
+end
+
+-- Функция для включения/выключения стенда
+local function advancedToggleStand()
+    if not player.Character then return false end
+    
+    local remote = player.Character:FindFirstChild("RemoteFunction")
+    if not remote then return false end
+    
+    for i = 1, 10 do
+        remote:InvokeServer("ToggleStand", "Toggle", "pass")
+        task.wait(0.2)
+        
+        if player.Character:FindFirstChild("StandMorph") then
+            advancedIsInStandMode = true
+            return true
+        end
+    end
+    
+    return false
+end
+
+-- Функция настройки столкновений стенда
+local function setupStandCollisions(stand)
+    if not stand then return end
+    
+    -- Отключение аттачментов
+    local standAttach = stand.PrimaryPart:FindFirstChild("StandAttach")
+    if standAttach then
+        local alignOrientation = standAttach:FindFirstChild("AlignOrientation")
+        local alignPosition = standAttach:FindFirstChild("AlignPosition")
+        
+        if alignOrientation then alignOrientation.Enabled = false end
+        if alignPosition then alignPosition.Enabled = false end
+    end
+    
+    -- Изменение групп столкновения
+    local PhysicsService = game:GetService("PhysicsService")
+    for _, part in ipairs(stand:GetDescendants()) do
+        if part:IsA("BasePart") or part:IsA("UnionOperation") then
+            PhysicsService:SetPartCollisionGroup(part, "Players")
+        end
+    end
+    
+    -- Отключение столкновений персонажа
+    for _, part in ipairs(player.Character:GetChildren()) do
+        if part:IsA("BasePart") then
+            part.CanCollide = false
+        end
+    end
+end
+
+-- Функция восстановления столкновений
+local function restoreStandCollisions(stand)
+    if not stand then return end
+    
+    local standAttach = stand.PrimaryPart:FindFirstChild("StandAttach")
+    if standAttach then
+        local alignOrientation = standAttach:FindFirstChild("AlignOrientation")
+        local alignPosition = standAttach:FindFirstChild("AlignPosition")
+        
+        if alignOrientation then alignOrientation.Enabled = true end
+        if alignPosition then alignPosition.Enabled = true end
+    end
+    
+    local PhysicsService = game:GetService("PhysicsService")
+    for _, part in ipairs(stand:GetDescendants()) do
+        if part:IsA("BasePart") or part:IsA("UnionOperation") then
+            PhysicsService:SetPartCollisionGroup(part, "Stands")
+        end
+    end
+end
+
+-- Advanced Stand Pilot Toggle
+local advancedPilotToggle = TrollingTab:CreateToggle({
+    Name = "Stand Pilot",
+    CurrentValue = false,
+    Flag = "AdvancedPilotToggle",
+    Callback = function(Value)
+        advancedPilotEnabled = Value
+        
+        if advancedPilotEnabled then
+            -- Включение стенда
+            local success = advancedToggleStand()
+            
+            if not success then
+                Rayfield:Notify({
+                    Title = "Error",
+                    Content = "Pls equip stando!",
+                    Duration = 3,
+                    Image = 4483362458,
+                })
+                advancedPilotToggle:Set(false)
+                return
+            end
+            
+            task.wait(1)
+            
+            -- Проверяем наличие стенда
+            local stand = player.Character:FindFirstChild("StandMorph")
+            if not stand then
+                Rayfield:Notify({
+                    Title = "EErrrorrr",
+                    Content = "Stand not found!",
+                    Duration = 3,
+                    Image = 4483362458,
+                })
+                advancedPilotToggle:Set(false)
+                return
+            end
+            
+            -- Настройка столкновений
+            setupStandCollisions(stand)
+            
+            -- Создание объекта камеры
+            local cameraValue = Instance.new("ObjectValue")
+            cameraValue.Name = "FocusCam"
+            cameraValue.Value = stand:FindFirstChild("AnimationController")
+            cameraValue.Parent = player.Character
+            
+            -- Запуск цикла управления
+            advancedPilotLoop = game:GetService("RunService").RenderStepped:Connect(function(delta)
+                advancedControlStand(delta)
+            end)
+            
+            Rayfield:Notify({
+                Title = "Stand Pilot",
+                Content = "Stand Pilot Enabled!",
+                Duration = 3,
+                Image = 4483362458,
+            })
+            
+        else
+            -- Остановка цикла
+            if advancedPilotLoop then
+                advancedPilotLoop:Disconnect()
+                advancedPilotLoop = nil
+            end
+            
+            -- Восстановление столкновений
+            local stand = player.Character and player.Character:FindFirstChild("StandMorph")
+            if stand then
+                restoreStandCollisions(stand)
+                
+                -- Возвращение персонажа на позицию стенда
+                if player.Character:FindFirstChild("HumanoidRootPart") and stand:FindFirstChild("HumanoidRootPart") then
+                    local characterHRP = player.Character.HumanoidRootPart
+                    local standHRP = stand.HumanoidRootPart
+                    
+                    if lastPilotDown == 0 then lastPilotDown = 1 end
+                    characterHRP.CFrame = standHRP.CFrame + Vector3.new(0, lastPilotDown, 0)
+                    characterHRP.Velocity = Vector3.new(0, 0, 0)
+                end
+            end
+            
+            -- Удаление объекта камеры
+            if player.Character then
+                local focusCam = player.Character:FindFirstChild("FocusCam")
+                if focusCam then focusCam:Destroy() end
+            end
+            
+            advancedPilotTarget = nil
+            advancedIsInStandMode = false
+        end
+    end,
+})
+
+-- Pilot Speed Slider
+TrollingTab:CreateSlider({
+    Name = "Stand Speed",
+    Range = {16, 250},
+    Increment = 5,
+    Suffix = "",
+    CurrentValue = advancedPilotSpeed,
+    Flag = "AdvancedPilotSpeed",
+    Callback = function(Value)
+        advancedPilotSpeed = Value
+    end,
+})
+
+-- Follow Distance Slider
+TrollingTab:CreateSlider({
+    Name = "Follow Distance",
+    Range = {3, 20},
+    Increment = 1,
+    Suffix = " studs",
+    CurrentValue = advancedFollowDistance,
+    Flag = "AdvancedFollowDistance",
+    Callback = function(Value)
+        advancedFollowDistance = Value
+    end,
+})
+
+-- Height Offset Slider
+TrollingTab:CreateSlider({
+    Name = "YOUR height",
+    Range = {30, 100},
+    Increment = 5,
+    Suffix = "",
+    CurrentValue = lastPilotDown,
+    Flag = "PilotHeightOffset",
+    Callback = function(Value)
+        lastPilotDown = Value
+    end,
+})
+
+-- Jitter Toggle
+TrollingTab:CreateToggle({
+    Name = "Jitter effect",
+    CurrentValue = false,
+    Flag = "PilotJitterToggle",
+    Callback = function(Value)
+        pilotJitterEffect = Value
+    end,
+})
+
+-- Target Player Button
+TrollingTab:CreateButton({
+    Name = "Target: click on person",
+    Callback = function()
+        if advancedPilotEnabled then
+            local target = game.Players.LocalPlayer:GetMouse().Target
+            if target then
+                for _, playerObj in ipairs(game.Players:GetPlayers()) do
+                    if playerObj ~= player and playerObj.Character and target:IsDescendantOf(playerObj.Character) then
+                        advancedPilotTarget = playerObj.Character
+                        Rayfield:Notify({
+                            Title = "New target",
+                            Content = "Following: " .. playerObj.Name,
+                            Duration = 3,
+                            Image = 4483362458,
+                        })
+                        return
+                    end
+                end
+            end
+            advancedPilotTarget = nil
+            Rayfield:Notify({
+                Title = "Targeting disabled",
+                Content = "Follow disabled",
+                Duration = 3,
+                Image = 4483362458,
+            })
+        end
+    end,
+})
+
+-- Clear Target Button
+TrollingTab:CreateButton({
+    Name = "Unfollow",
+    Callback = function()
+        advancedPilotTarget = nil
+        Rayfield:Notify({
+            Title = "Stop following",
+            Content = "Unfollow",
+            Duration = 3,
+            Image = 4483362458,
+        })
+    end,
+})
+
+-- Emergency Stop Button
+TrollingTab:CreateButton({
+    Name = "⛔ STOP",
+    Callback = function()
+        if advancedPilotLoop then
+            advancedPilotLoop:Disconnect()
+            advancedPilotLoop = nil
+        end
+        
+        advancedPilotEnabled = false
+        advancedPilotToggle:Set(false)
+        advancedPilotTarget = nil
+        advancedIsInStandMode = false
+        
+        -- Восстановление
+        local stand = player.Character and player.Character:FindFirstChild("StandMorph")
+        if stand then
+            restoreStandCollisions(stand)
+        end
+        
+        -- Удаление объекта камеры
+        if player.Character then
+            local focusCam = player.Character:FindFirstChild("FocusCam")
+            if focusCam then focusCam:Destroy() end
+        end
+        
+        Rayfield:Notify({
+            Title = "STOP (мне не приятно)",
+            Content = "Stand Pilot disabled",
+            Duration = 3,
+            Image = 4483362458,
+        })
+    end,
+})
+
+TrollingTab:CreateSection("Info")
+
+TrollingTab:CreateParagraph({
+    Title = "Stand Pilot (Advanced)",
+    Content = "📌 CAUTION!!! Recomended to use it with good exec (aka Delta, KRNL, etc.) !\n\n📋 Functions:\n• ully stand control\n• Target follw \n• Jitter effect\n• FASTTT\n\n⚠️ CAUTION:\n• Anticheat might kick you\n• use carefully\n• KutuBimba Loh"
+})
+
+-- Автоматическое отключение при смерти
+player.CharacterAdded:Connect(function()
+    if advancedPilotLoop then
+        advancedPilotLoop:Disconnect()
+        advancedPilotLoop = nil
+    end
+    advancedPilotEnabled = false
+    if advancedPilotToggle then
+        advancedPilotToggle:Set(false)
+    end
+end)
+
+print("✅ Advanced Stand Pilot загружен (рискованный режим)")
+
+-- Load configuration
+Rayfield:LoadConfiguration()
+
+-- Server Tab
+local ServerTab = Window:CreateTab("Servers", "server") -- Lucide icon "server"
+
+ServerTab:CreateSection("Server Browser")
+
+-- Services
+local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
+
+-- Server Variables
+local servers = {}
+local filteredServers = {}
+local selectedSort = "Lowest Players"
+local autoRefresh = false
+local refreshInterval = 30 -- seconds
+local refreshThread = nil
+local serverButtons = {} -- Store references to server buttons
+local currentSection = nil -- To store server list section
+
+-- API endpoint
+local Api = "https://games.roblox.com/v1/games/"
+local _place = game.PlaceId
+
+-- Sort options
+local sortOptions = {
+    "Lowest Players",
+    "Highest Players", 
+    "Almost Full",
+    "Most Empty",
+    "Random"
+}
+
+-- Функция для получения серверов (используем найденный код)
+local function fetchServersWithCursor()
+    local allServers = {}
+    local cursor = nil
+    
+    repeat
+        local url = Api.._place.."/servers/Public?sortOrder=Asc&limit=100"
+        if cursor then
+            url = url .. "&cursor=" .. cursor
+        end
+        
+        local success, result = pcall(function()
+            local raw = game:HttpGet(url)
+            return HttpService:JSONDecode(raw)
+        end)
+        
+        if success and result and result.data then
+            for _, server in ipairs(result.data) do
+                if server.id ~= game.JobId and server.playing and server.maxPlayers then
+                    table.insert(allServers, server)
+                end
+            end
+            cursor = result.nextPageCursor
+        else
+            break
+        end
+    until not cursor or #allServers >= 100
+    
+    return allServers
+end
+
+-- Альтернативная функция для получения серверов
+local function fetchServers()
+    local success, allServers = pcall(fetchServersWithCursor)
+    
+    if success and allServers then
+        filteredServers = allServers
+        
+        -- Sort servers based on selected option
+        if selectedSort == "Lowest Players" then
+            table.sort(filteredServers, function(a, b)
+                return a.playing < b.playing
+            end)
+        elseif selectedSort == "Highest Players" then
+            table.sort(filteredServers, function(a, b)
+                return a.playing > b.playing
+            end)
+        elseif selectedSort == "Almost Full" then
+            table.sort(filteredServers, function(a, b)
+                local aRatio = a.playing / a.maxPlayers
+                local bRatio = b.playing / b.maxPlayers
+                return aRatio > bRatio
+            end)
+        elseif selectedSort == "Most Empty" then
+            table.sort(filteredServers, function(a, b)
+                local aRatio = a.playing / a.maxPlayers
+                local bRatio = b.playing / b.maxPlayers
+                return aRatio < bRatio
+            end)
+        elseif selectedSort == "Random" then
+            for i = #filteredServers, 2, -1 do
+                local j = math.random(i)
+                filteredServers[i], filteredServers[j] = filteredServers[j], filteredServers[i]
+            end
+        end
+        
+        return true, #filteredServers
+    end
+    return false, 0
+end
+
+-- Function to format player count
+local function formatPlayerCount(playing, maxPlayers)
+    return playing .. "/" .. maxPlayers .. " (" .. math.floor((playing / maxPlayers) * 100) .. "%)"
+end
+
+-- Function to join server
+local function joinServer(server)
+    if not server or not server.id then
+        Rayfield:Notify({
+            Title = "Join Failed",
+            Content = "Invalid server selected",
+            Duration = 3,
+            Image = 4483362458,
+            Actions = {}
+        })
+        return
+    end
+    
+    Rayfield:Notify({
+        Title = "Joining Server",
+        Content = "Attempting to join server with " .. server.playing .. " players...",
+        Duration = 3,
+        Image = 4483362458,
+        Actions = {}
+    })
+    
+    local success, errorMsg = pcall(function()
+        TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id, player)
+    end)
+    
+    if not success then
+        Rayfield:Notify({
+            Title = "Join Failed",
+            Content = "Error: " .. tostring(errorMsg),
+            Duration = 5,
+            Image = 4483362458,
+            Actions = {}
+        })
+    end
+end
+
+-- Function to clear server buttons
+local function clearServerButtons()
+    for _, button in pairs(serverButtons) do
+        if button then
+            pcall(function() button:Destroy() end)
+        end
+    end
+    serverButtons = {}
+end
+
+-- Function to refresh server list
+local function refreshServerList()
+    clearServerButtons()
+    
+    -- Remove old server list section if exists
+    if currentSection then
+        pcall(function() currentSection:Destroy() end)
+    end
+    
+    -- Create new section for server list
+    currentSection = ServerTab:CreateSection("Server List (Click to Join)")
+    
+    local success, serverCount = fetchServers()
+    
+    if success and serverCount > 0 then
+        -- Create button for each server (max 15)
+        local maxServers = math.min(15, serverCount)
+        
+        for i = 1, maxServers do
+            local server = filteredServers[i]
+            if server then
+                local playerText = formatPlayerCount(server.playing, server.maxPlayers)
+                local pingText = server.ping and (" | Ping: " .. server.ping .. "ms") or ""
+                local fpsText = server.fps and (" | FPS: " .. server.fps) or ""
+                
+                local button = ServerTab:CreateButton({
+                    Name = "Server " .. i .. " - " .. playerText .. pingText .. fpsText,
+                    Callback = function()
+                        joinServer(server)
+                    end
+                })
+                
+                table.insert(serverButtons, button)
+            end
+        end
+        
+        Rayfield:Notify({
+            Title = "Server List Updated",
+            Content = "Found " .. serverCount .. " available servers (showing " .. maxServers .. ")",
+            Duration = 3,
+            Image = 4483362458,
+            Actions = {}
+        })
+        
+        return true
+    else
+        -- Show no servers message
+        ServerTab:CreateLabel("No servers available. Try refreshing again.")
+        
+        Rayfield:Notify({
+            Title = "No Servers",
+            Content = "Could not find any available servers",
+            Duration = 3,
+            Image = 4483362458,
+            Actions = {}
+        })
+        
+        return false
+    end
+end
+
+-- Функция для нахождения самого маленького сервера (используем найденный код)
+local function findSmallestServer()
+    Rayfield:Notify({
+        Title = "Searching",
+        Content = "Looking for the smallest server...",
+        Duration = 2,
+        Image = 4483362458,
+        Actions = {}
+    })
+    
+    local function ListServers(cursor)
+        local url = Api.._place.."/servers/Public?sortOrder=Asc&limit=100"
+        if cursor then
+            url = url .. "&cursor=" .. cursor
+        end
+        
+        local success, result = pcall(function()
+            local raw = game:HttpGet(url)
+            return HttpService:JSONDecode(raw)
+        end)
+        
+        return success and result or nil
+    end
+    
+    local Server, Next
+    repeat
+        local Servers = ListServers(Next)
+        if Servers and Servers.data and #Servers.data > 0 then
+            Server = Servers.data[1]
+            Next = Servers.nextPageCursor
+        else
+            break
+        end
+    until Server
+    
+    if Server then
+        joinServer(Server)
+    else
+        Rayfield:Notify({
+            Title = "Error",
+            Content = "Could not find any servers",
+            Duration = 3,
+            Image = 4483362458,
+            Actions = {}
+        })
+    end
+end
+
+-- Функция для нахождения почти полного сервера
+local function findAlmostFullServer()
+    Rayfield:Notify({
+        Title = "Searching",
+        Content = "Looking for almost full server...",
+        Duration = 2,
+        Image = 4483362458,
+        Actions = {}
+    })
+    
+    local function ListServers(cursor)
+        local url = Api.._place.."/servers/Public?sortOrder=Desc&limit=100"
+        if cursor then
+            url = url .. "&cursor=" .. cursor
+        end
+        
+        local success, result = pcall(function()
+            local raw = game:HttpGet(url)
+            return HttpService:JSONDecode(raw)
+        end)
+        
+        return success and result or nil
+    end
+    
+    local targetServer = nil
+    local Next = nil
+    
+    repeat
+        local Servers = ListServers(Next)
+        if Servers and Servers.data then
+            for _, server in ipairs(Servers.data) do
+                if server.id ~= game.JobId and server.playing and server.maxPlayers then
+                    local ratio = server.playing / server.maxPlayers
+                    if ratio >= 0.7 and ratio < 1.0 then
+                        targetServer = server
+                        break
+                    end
+                end
+            end
+            Next = Servers.nextPageCursor
+        else
+            break
+        end
+    until targetServer or not Next
+    
+    if targetServer then
+        joinServer(targetServer)
+    else
+        -- If no almost full server found, join the fullest one
+        local Servers = ListServers(nil)
+        if Servers and Servers.data and #Servers.data > 0 then
+            joinServer(Servers.data[1])
+        else
+            Rayfield:Notify({
+                Title = "Error",
+                Content = "Could not find any suitable servers",
+                Duration = 3,
+                Image = 4483362458,
+                Actions = {}
+            })
+        end
+    end
+end
+
+-- Function to start auto-refresh
+local function startAutoRefresh()
+    if refreshThread then
+        task.cancel(refreshThread)
+    end
+    
+    refreshThread = task.spawn(function()
+        while autoRefresh do
+            refreshServerList()
+            task.wait(refreshInterval)
+        end
+    end)
+end
+
+-- UI Elements
+ServerTab:CreateSection("Server Information")
+
+-- Current server info
+local currentPlayers = #Players:GetPlayers()
+local ping = math.floor(game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue())
+ServerTab:CreateLabel("Current Server: " .. currentPlayers .. "/12 players")
+ServerTab:CreateLabel("Your Ping: " .. ping .. "ms")
+ServerTab:CreateLabel("Server ID: " .. game.JobId)
+
+-- Refresh button
+ServerTab:CreateButton({
+    Name = "🔄 Refresh Server List",
+    Callback = function()
+        refreshServerList()
+    end,
+})
+
+-- Auto-refresh toggle
+ServerTab:CreateToggle({
+    Name = "Auto Refresh (Every " .. refreshInterval .. "s)",
+    CurrentValue = false,
+    Flag = "AutoRefreshToggle",
+    Callback = function(Value)
+        autoRefresh = Value
+        if autoRefresh then
+            startAutoRefresh()
+            Rayfield:Notify({
+                Title = "Auto Refresh Enabled",
+                Content = "Server list will refresh every " .. refreshInterval .. " seconds",
+                Duration = 3,
+                Image = 4483362458,
+                Actions = {}
+            })
+        elseif refreshThread then
+            task.cancel(refreshThread)
+            refreshThread = nil
+            Rayfield:Notify({
+                Title = "Auto Refresh Disabled",
+                Content = "Auto refresh stopped",
+                Duration = 2,
+                Image = 4483362458,
+                Actions = {}
+            })
+        end
+    end,
+})
+
+ServerTab:CreateSection("Smart Join")
+
+-- Button for smallest server (using found code)
+ServerTab:CreateButton({
+    Name = "🎯 Join Smallest Server",
+    Callback = findSmallestServer
+})
+
+-- Button for almost full server
+ServerTab:CreateButton({
+    Name = "🔥 Join Almost Full Server",
+    Callback = findAlmostFullServer
+})
+
+-- Button for random server
+ServerTab:CreateButton({
+    Name = "🎲 Join Random Server",
+    Callback = function()
+        local success, count = fetchServers()
+        if success and count > 0 then
+            local randomServer = filteredServers[math.random(1, math.min(10, count))]
+            joinServer(randomServer)
+        else
+            Rayfield:Notify({
+                Title = "Error",
+                Content = "No servers available",
+                Duration = 3,
+                Image = 4483362458,
+                Actions = {}
+            })
+        end
+    end,
+})
+
+ServerTab:CreateSection("Server List Settings")
+
+-- Sort method dropdown
+ServerTab:CreateDropdown({
+    Name = "Sort By",
+    Options = sortOptions,
+    CurrentOption = {selectedSort},
+    MultipleOptions = false,
+    Flag = "ServerSortMethod",
+    Callback = function(Options)
+        selectedSort = Options[1]
+        Rayfield:Notify({
+            Title = "Sort Changed",
+            Content = "Now sorting by: " .. selectedSort,
+            Duration = 2,
+            Image = 4483362458,
+            Actions = {}
+        })
+        -- Refresh after changing sort
+        task.wait(0.5)
+        refreshServerList()
+    end,
+})
+
+-- Refresh interval slider
+ServerTab:CreateSlider({
+    Name = "Refresh Interval",
+    Range = {10, 120},
+    Increment = 5,
+    Suffix = " seconds",
+    CurrentValue = refreshInterval,
+    Flag = "RefreshInterval",
+    Callback = function(Value)
+        refreshInterval = Value
+        Rayfield:Notify({
+            Title = "Interval Updated",
+            Content = "Refresh interval set to " .. Value .. " seconds",
+            Duration = 2,
+            Image = 4483362458,
+            Actions = {}
+        })
+    end,
+})
+
+ServerTab:CreateSection("Direct Join Methods")
+
+-- Join by Server ID input
+ServerTab:CreateInput({
+    Name = "Join by Server ID",
+    PlaceholderText = "Enter Server ID",
+    RemoveTextAfterFocusLost = false,
+    Callback = function(Text)
+        if Text and Text ~= "" then
+            Rayfield:Notify({
+                Title = "Joining Server",
+                Content = "Attempting to join server ID: " .. Text,
+                Duration = 3,
+                Image = 4483362458,
+                Actions = {}
+            })
+            
+            local success, errorMsg = pcall(function()
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, Text, player)
+            end)
+            
+            if not success then
+                Rayfield:Notify({
+                    Title = "Join Failed",
+                    Content = "Error: " .. tostring(errorMsg),
+                    Duration = 5,
+                    Image = 4483362458,
+                    Actions = {}
+                })
+            end
+        end
+    end,
+})
+
+-- Join same server button (rejoin)
+ServerTab:CreateButton({
+    Name = "🔄 Rejoin Current Server",
+    Callback = function()
+        TeleportService:Teleport(game.PlaceId, player)
+    end,
+})
+
+-- Initial server list load
+task.spawn(function()
+    task.wait(2)
+    Rayfield:Notify({
+        Title = "Server Browser",
+        Content = "Loading server list...",
+        Duration = 2,
+        Image = 4483362458,
+        Actions = {}
+    })
+    refreshServerList()
+end)
+
+-- Update player count every 10 seconds
+task.spawn(function()
+    while task.wait(10) do
+        currentPlayers = #Players:GetPlayers()
+    end
+end)
+
+ServerTab:CreateSection("How to Use")
+ServerTab:CreateParagraph({
+    Title = "Instructions",
+    Content = "🎯 Join Smallest Server - Finds server with lowest player count\n🔥 Join Almost Full Server - Finds server with >70% players\n🎲 Join Random Server - Joins random server\n🔄 Refresh - Updates server list\nClick any server button to join it directly"
+})
+
+print("✅ KutuBimba Server Tab loaded — Now with efficient server finding!")
+
+
+
+-- Load configuration
+Rayfield:LoadConfiguration()
+
